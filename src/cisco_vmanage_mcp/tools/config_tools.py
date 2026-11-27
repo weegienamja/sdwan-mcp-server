@@ -5,14 +5,15 @@ import json
 from mcp.server.fastmcp import Context
 
 from cisco_vmanage_mcp.services.audit import audit_tool
+from cisco_vmanage_mcp.tools.parameters import DeviceUUID, ResponseFormat
 from cisco_vmanage_mcp.utils.errors import handle_api_error
 
 
 @audit_tool("vmanage_get_running_config")
 async def vmanage_get_running_config(
-    device_uuid: str,
+    device_uuid: DeviceUUID,
     ctx: Context,
-    response_format: str = "markdown",
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """Get the running configuration for a specific device.
 

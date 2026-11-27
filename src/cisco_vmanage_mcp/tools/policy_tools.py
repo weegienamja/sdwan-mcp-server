@@ -5,6 +5,12 @@ import json
 from mcp.server.fastmcp import Context
 
 from cisco_vmanage_mcp.services.audit import audit_tool
+from cisco_vmanage_mcp.tools.parameters import (
+    PageOffset,
+    PageSize,
+    ResponseFormat,
+    TemplateDeviceType,
+)
 from cisco_vmanage_mcp.utils.errors import handle_api_error
 from cisco_vmanage_mcp.utils.formatters import (
     _safe_str,
@@ -16,9 +22,9 @@ from cisco_vmanage_mcp.utils.formatters import (
 @audit_tool("vmanage_list_policies")
 async def vmanage_list_policies(
     ctx: Context,
-    limit: int = 25,
-    offset: int = 0,
-    response_format: str = "markdown",
+    limit: PageSize = 25,
+    offset: PageOffset = 0,
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """List vSmart policies with name, description, type, and activation status.
 
@@ -63,10 +69,10 @@ async def vmanage_list_policies(
 @audit_tool("vmanage_list_templates")
 async def vmanage_list_templates(
     ctx: Context,
-    device_type: str | None = None,
-    limit: int = 25,
-    offset: int = 0,
-    response_format: str = "markdown",
+    device_type: TemplateDeviceType = None,
+    limit: PageSize = 25,
+    offset: PageOffset = 0,
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """List device templates with name, description, device type, and attached device count.
 

@@ -6,6 +6,14 @@ import time
 from mcp.server.fastmcp import Context
 
 from cisco_vmanage_mcp.services.audit import audit_tool
+from cisco_vmanage_mcp.tools.parameters import (
+    AlarmSeverity,
+    EventSystemIP,
+    LookbackHours,
+    PageOffset,
+    PageSize,
+    ResponseFormat,
+)
 from cisco_vmanage_mcp.utils.errors import handle_api_error
 from cisco_vmanage_mcp.utils.formatters import (
     _safe_str,
@@ -46,11 +54,11 @@ def _build_event_query(hours_back: int, system_ip: str | None) -> str | None:
 @audit_tool("vmanage_list_alarms")
 async def vmanage_list_alarms(
     ctx: Context,
-    severity: str | None = None,
-    hours_back: int = 24,
-    limit: int = 25,
-    offset: int = 0,
-    response_format: str = "markdown",
+    severity: AlarmSeverity = None,
+    hours_back: LookbackHours = 24,
+    limit: PageSize = 25,
+    offset: PageOffset = 0,
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """List active alarms across the SD-WAN fabric.
 
@@ -116,7 +124,7 @@ async def vmanage_list_alarms(
 @audit_tool("vmanage_get_alarm_count")
 async def vmanage_get_alarm_count(
     ctx: Context,
-    response_format: str = "markdown",
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """Get alarm count by severity level. Useful for quick health checks.
 
@@ -150,11 +158,11 @@ async def vmanage_get_alarm_count(
 @audit_tool("vmanage_list_events")
 async def vmanage_list_events(
     ctx: Context,
-    hours_back: int = 24,
-    system_ip: str | None = None,
-    limit: int = 25,
-    offset: int = 0,
-    response_format: str = "markdown",
+    hours_back: LookbackHours = 24,
+    system_ip: EventSystemIP = None,
+    limit: PageSize = 25,
+    offset: PageOffset = 0,
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """List recent system events (config changes, reboots, tunnel events).
 

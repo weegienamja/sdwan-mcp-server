@@ -3,8 +3,11 @@
 from __future__ import annotations
 
 import inspect
+import sys
 
 import pytest
+from mcp import ClientSession, StdioServerParameters
+from mcp.client.stdio import stdio_client
 
 from cisco_vmanage_mcp import __version__
 from cisco_vmanage_mcp.server import mcp
@@ -48,11 +51,35 @@ async def test_runtime_registry_exposes_21_read_only_tools() -> None:
         assert tool.annotations is not None
         assert tool.annotations.readOnlyHint is True
         assert tool.annotations.destructiveHint is False
+        assert tool.annotations.idempotentHint is True
+        assert tool.annotations.openWorldHint is True
         assert "response_format" in tool.inputSchema["properties"]
+        for name, field in tool.inputSchema["properties"].items():
+            assert field.get("description", "").strip(), (tool.name, name)
 
 
 def test_mcp_server_reports_package_version() -> None:
     assert mcp._mcp_server.version == __version__
+
+
+@pytest.mark.asyncio
+async def test_catalog_lists_local_schemas_and_declines_every_call(tmp_path) -> None:
+    params = StdioServerParameters(
+        command=sys.executable,
+        args=["-m", "cisco_vmanage_mcp.catalog"],
+        cwd=tmp_path,
+        env={"VMANAGE_CONFIG_FILE": str(tmp_path / "unused.env")},
+    )
+    async with stdio_client(params) as streams, ClientSession(*streams) as session:
+        await session.initialize()
+        tools = (await session.list_tools()).tools
+        assert tools == await mcp.list_tools()
+        for tool in tools:
+            args = {name: "192.0.2.10" for name in tool.inputSchema.get("required", [])}
+            result = await session.call_tool(tool.name, args)
+            assert result.isError, tool.name
+            assert result.content[0].type == "text"
+            assert "Run the Demarc Windows app" in result.content[0].text
 
 
 def test_every_tool_has_audit_wrapper() -> None:

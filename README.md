@@ -13,6 +13,8 @@ Ask about unreachable sites, active alarms and tunnel health in Cisco Catalyst S
 
 **[Download the Windows x64 ZIP](https://github.com/weegienamja/sdwan-mcp-server/releases/latest/download/SD-WAN-Workstation-Windows-x64.zip)** · [Windows and browser setup](#set-up-demarc-in-edge-or-chrome) · [Preview the sidebar](docs/assets/demarc-sidebar.png) · [MCP server setup](#quick-start) · [Tool reference](#available-tools)
 
+The [Glama listing](https://glama.ai/mcp/servers/weegienamja/sdwan-mcp-server) lets you inspect all 21 tool schemas. Run diagnostics on your own machine using the Windows app or the local MCP server. Cisco sign-in takes place locally.
+
 <a name="set-up-the-windows-app-and-edge"></a>
 
 ## Set up Demarc in Edge or Chrome

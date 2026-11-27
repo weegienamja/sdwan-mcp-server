@@ -5,6 +5,7 @@ import json
 from mcp.server.fastmcp import Context
 
 from cisco_vmanage_mcp.services.audit import audit_tool
+from cisco_vmanage_mcp.tools.parameters import ResponseFormat, SystemIP
 from cisco_vmanage_mcp.utils.errors import handle_api_error
 from cisco_vmanage_mcp.utils.formatters import (
     _safe_str,
@@ -16,9 +17,9 @@ from cisco_vmanage_mcp.utils.formatters import (
 
 @audit_tool("vmanage_list_tunnels")
 async def vmanage_list_tunnels(
-    system_ip: str,
+    system_ip: SystemIP,
     ctx: Context,
-    response_format: str = "markdown",
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """List all IPsec tunnels for a specific WAN edge device.
 
@@ -70,9 +71,9 @@ async def vmanage_list_tunnels(
 
 @audit_tool("vmanage_get_bfd_sessions")
 async def vmanage_get_bfd_sessions(
-    system_ip: str,
+    system_ip: SystemIP,
     ctx: Context,
-    response_format: str = "markdown",
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """Get BFD (Bidirectional Forwarding Detection) session status for a device.
 
@@ -121,9 +122,9 @@ async def vmanage_get_bfd_sessions(
 
 @audit_tool("vmanage_get_omp_peers")
 async def vmanage_get_omp_peers(
-    system_ip: str,
+    system_ip: SystemIP,
     ctx: Context,
-    response_format: str = "markdown",
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """Get OMP (Overlay Management Protocol) peer list for a device.
 

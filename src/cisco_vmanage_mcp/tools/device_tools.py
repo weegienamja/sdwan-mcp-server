@@ -5,6 +5,15 @@ import json
 from mcp.server.fastmcp import Context
 
 from cisco_vmanage_mcp.services.audit import audit_tool
+from cisco_vmanage_mcp.tools.parameters import (
+    DeviceModel,
+    DeviceType,
+    PageOffset,
+    PageSize,
+    Reachability,
+    ResponseFormat,
+    SystemIP,
+)
 from cisco_vmanage_mcp.utils.errors import handle_api_error
 from cisco_vmanage_mcp.utils.formatters import (
     _ms_to_readable,
@@ -19,12 +28,12 @@ from cisco_vmanage_mcp.utils.formatters import (
 @audit_tool("vmanage_list_devices")
 async def vmanage_list_devices(
     ctx: Context,
-    device_type: str | None = None,
-    device_model: str | None = None,
-    reachability: str | None = None,
-    limit: int = 25,
-    offset: int = 0,
-    response_format: str = "markdown",
+    device_type: DeviceType = None,
+    device_model: DeviceModel = None,
+    reachability: Reachability = None,
+    limit: PageSize = 25,
+    offset: PageOffset = 0,
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """List all devices in the Cisco SD-WAN fabric with their status.
 
@@ -99,9 +108,9 @@ async def vmanage_list_devices(
 
 @audit_tool("vmanage_get_device_status")
 async def vmanage_get_device_status(
-    system_ip: str,
+    system_ip: SystemIP,
     ctx: Context,
-    response_format: str = "markdown",
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """Get detailed status for a specific SD-WAN device by system IP.
 
@@ -158,9 +167,9 @@ async def vmanage_get_device_status(
 
 @audit_tool("vmanage_get_device_counters")
 async def vmanage_get_device_counters(
-    system_ip: str,
+    system_ip: SystemIP,
     ctx: Context,
-    response_format: str = "markdown",
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """Get interface error counters, dropped packets, and reboot counts for a device.
 
@@ -186,9 +195,9 @@ async def vmanage_get_device_counters(
 
 @audit_tool("vmanage_get_device_interfaces")
 async def vmanage_get_device_interfaces(
-    system_ip: str,
+    system_ip: SystemIP,
     ctx: Context,
-    response_format: str = "markdown",
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """Get interface list for a device with status, IP, speed, and TX/RX octets.
 

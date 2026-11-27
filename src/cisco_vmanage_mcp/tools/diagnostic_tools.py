@@ -21,13 +21,14 @@ from cisco_vmanage_mcp.services.correlation import correlate_fabric_state, diagn
 from cisco_vmanage_mcp.services.health_check import (
     assess_fabric_health,
 )
+from cisco_vmanage_mcp.tools.parameters import IncidentAudience, ResponseFormat, SystemIP
 from cisco_vmanage_mcp.utils.errors import handle_api_error
 
 
 @audit_tool("vmanage_assess_fabric_health")
 async def vmanage_assess_fabric_health(
     ctx: Context,
-    response_format: str = "markdown",
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """Perform a correlated fabric health assessment with root-cause analysis.
 
@@ -115,9 +116,9 @@ async def vmanage_assess_fabric_health(
 
 @audit_tool("vmanage_diagnose_device")
 async def vmanage_diagnose_device(
-    system_ip: str,
+    system_ip: SystemIP,
     ctx: Context,
-    response_format: str = "markdown",
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """Deep diagnosis for a specific device with fabric-wide context.
 
@@ -202,7 +203,7 @@ async def vmanage_diagnose_device(
 @audit_tool("vmanage_pre_change_validation")
 async def vmanage_pre_change_validation(
     ctx: Context,
-    response_format: str = "markdown",
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """Validate fabric health before making configuration changes.
 
@@ -342,8 +343,8 @@ async def vmanage_pre_change_validation(
 @audit_tool("vmanage_incident_summary")
 async def vmanage_incident_summary(
     ctx: Context,
-    audience: str = "engineer",
-    response_format: str = "markdown",
+    audience: IncidentAudience = "engineer",
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """Generate an incident summary for a specific audience.
 

@@ -5,6 +5,7 @@ import json
 from mcp.server.fastmcp import Context
 
 from cisco_vmanage_mcp.services.audit import audit_tool
+from cisco_vmanage_mcp.tools.parameters import ResponseFormat, SystemIP
 from cisco_vmanage_mcp.utils.errors import handle_api_error
 from cisco_vmanage_mcp.utils.formatters import (
     _safe_str,
@@ -16,9 +17,9 @@ from cisco_vmanage_mcp.utils.formatters import (
 
 @audit_tool("vmanage_get_system_status")
 async def vmanage_get_system_status(
-    system_ip: str,
+    system_ip: SystemIP,
     ctx: Context,
-    response_format: str = "markdown",
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """Get system-level stats for a device: CPU load, memory, disk usage, uptime.
 
@@ -62,9 +63,9 @@ async def vmanage_get_system_status(
 
 @audit_tool("vmanage_get_control_status")
 async def vmanage_get_control_status(
-    system_ip: str,
+    system_ip: SystemIP,
     ctx: Context,
-    response_format: str = "markdown",
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """Get control connections for a device: peer type, peer system IP, state, uptime.
 
@@ -109,7 +110,7 @@ async def vmanage_get_control_status(
 @audit_tool("vmanage_get_fabric_summary")
 async def vmanage_get_fabric_summary(
     ctx: Context,
-    response_format: str = "markdown",
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """Get an overall SD-WAN fabric health summary.
 

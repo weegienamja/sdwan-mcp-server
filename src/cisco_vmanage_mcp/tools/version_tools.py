@@ -14,6 +14,7 @@ from mcp.server.fastmcp import Context
 
 from cisco_vmanage_mcp import __version__
 from cisco_vmanage_mcp.services.audit import audit_tool
+from cisco_vmanage_mcp.tools.parameters import ResponseFormat
 
 logger = logging.getLogger("cisco_vmanage_mcp.version_tool")
 
@@ -54,7 +55,7 @@ def _parse_version(version_str: str) -> tuple[int, ...]:
 @audit_tool("vmanage_check_version")
 async def vmanage_check_version(
     ctx: Context,
-    response_format: str = "markdown",
+    response_format: ResponseFormat = "markdown",
 ) -> str:
     """Check the current cisco-vmanage-mcp server version and whether updates are available.
 
