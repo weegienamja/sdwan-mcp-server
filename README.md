@@ -6,6 +6,8 @@
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-0875A1?labelColor=0D274D)](#quick-start)
 [![License · Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-005073?labelColor=0D274D)](LICENSE)
 [![CI status on main](https://github.com/weegienamja/sdwan-mcp-server/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/weegienamja/sdwan-mcp-server/actions/workflows/ci.yml)
+[![M8ven Score](https://m8ven.ai/badge/mcp/weegienamja/sdwan-mcp-server)](https://m8ven.ai/mcp/weegienamja/sdwan-mcp-server?s=readme)
+[![Demarc on Glama](https://glama.ai/mcp/servers/weegienamja/sdwan-mcp-server/badges/score.svg)](https://glama.ai/mcp/servers/weegienamja/sdwan-mcp-server)
 
 Ask about unreachable sites, active alarms and tunnel health in Cisco Catalyst SD-WAN Manager (vManage). On Windows, **Demarc** opens a full-height sidebar in Edge or Chrome. It reads from your signed-in Manager tab and Qwen explains the snapshot on your laptop. For MCP clients, the server provides 21 read-only tools.
 
