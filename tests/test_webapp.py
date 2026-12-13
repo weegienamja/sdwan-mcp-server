@@ -252,7 +252,7 @@ def test_browser_workspace_and_metadata() -> None:
         assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
         assert metadata.status_code == 200
         assert metadata.headers["cache-control"] == "no-store"
-        assert metadata.json()["tool_count"] == 21
+        assert metadata.json()["tool_count"] == 35
         assert metadata.json()["assistant_mode"] == "evidence"
         assert metadata.json()["api_version"] == "v1"
         assert metadata.json()["manager_url"] == "https://vmanage.example.test:443"
@@ -1098,15 +1098,7 @@ def test_collaboration_and_agent_governance_apis(tmp_path) -> None:
 def test_guarded_change_plan_api_never_executes(tmp_path) -> None:
     snapshots = SnapshotStore(tmp_path / "browser-state")
     before = _snapshot("before", datetime.now().astimezone())
-    after = _snapshot(
-        "after",
-        datetime.now().astimezone(),
-        reachable=False,
-        critical_alarms=1,
-        bfd_down=1,
-    )
     snapshots.add(before)
-    snapshots.add(after)
     plans = ChangePlanStore(tmp_path / "browser-state")
     application = create_web_app(
         client_factory=WebClient,
@@ -1133,6 +1125,15 @@ def test_guarded_change_plan_api_never_executes(tmp_path) -> None:
             f"/api/v1/change-plans/{created.json()['id']}/approve",
             json={"expected_hash": created.json()["plan_hash"]},
         )
+        stale = browser.post(
+            f"/api/v1/change-plans/{created.json()['id']}/verify",
+            json={"post_snapshot_id": before.id},
+        )
+        assert stale.status_code == 409
+        after = _snapshot(
+            "after", datetime.now().astimezone(), reachable=False, critical_alarms=1, bfd_down=1,
+        )
+        snapshots.add(after)
         verified = browser.post(
             f"/api/v1/change-plans/{created.json()['id']}/verify",
             json={"post_snapshot_id": after.id},

@@ -12,6 +12,7 @@ from uuid import uuid4
 from cryptography.fernet import InvalidToken
 from pydantic import BaseModel, ConfigDict, Field
 
+from cisco_vmanage_mcp.services.change_risk import resolve, verification_findings
 from cisco_vmanage_mcp.services.governance import AuthorizationError, GovernanceActor
 from cisco_vmanage_mcp.services.investigations import sanitize_investigation_data
 from cisco_vmanage_mcp.services.persistence import (
@@ -69,6 +70,7 @@ class ChangeVerification(BaseModel):
     verified_at: datetime
     post_snapshot_id: str
     comparison: SnapshotComparison
+    target_findings: tuple[str, ...] = ()
     rollback_recommended: bool
     rollback_strategy: str
 
@@ -234,25 +236,27 @@ class ChangePlanStore:
         if expected_hash != plan.plan_hash:
             raise ValueError("Approval plan hash does not match the plan")
         approved_at = now or datetime.now(UTC)
-        if approved_at >= plan.expires_at:
-            self._save(plan.model_copy(update={"status": "expired"}))
+        if plan.status not in {"approved", "planned"}:
+            raise ValueError(f"Change plan cannot be approved from status {plan.status}")
+        if approved_at >= plan.expires_at or (
+            plan.approval and approved_at >= plan.approval.expires_at
+        ):
+            self._save(plan, plan.model_copy(update={"status": "expired"}))
             raise ValueError("Change plan has expired")
         if plan.status == "approved":
             return plan
-        if plan.status != "planned":
-            raise ValueError(f"Change plan cannot be approved from status {plan.status}")
         approved = plan.model_copy(
             update={
                 "status": "approved",
                 "approval": ChangeApproval(
                     actor_id=actor.id,
                     approved_at=approved_at,
-                    expires_at=approved_at + timedelta(minutes=approval_minutes),
+                    expires_at=min(plan.expires_at, approved_at + timedelta(minutes=approval_minutes)),
                     plan_hash=plan.plan_hash,
                 ),
             }
         )
-        self._save(approved)
+        self._save(plan, approved)
         return approved
 
     def verify(
@@ -270,13 +274,37 @@ class ChangePlanStore:
         verified_at = now or datetime.now(UTC)
         if plan.status != "approved" or plan.approval is None:
             raise ValueError("Change plan must be approved before verification")
-        if verified_at >= plan.approval.expires_at:
-            self._save(plan.model_copy(update={"status": "expired"}))
+        if verified_at >= min(plan.expires_at, plan.approval.expires_at):
+            self._save(plan, plan.model_copy(update={"status": "expired"}))
             raise ValueError("Change approval has expired")
         if before.id != plan.pre_snapshot_id:
             raise ValueError("Before snapshot does not match the change plan")
+        if before.id == after.id:
+            raise ValueError("Verification requires a distinct post-change snapshot")
+        for snapshot in (before, after):
+            if snapshot.captured_at.utcoffset() is None:
+                raise ValueError("Verification snapshot requires a time zone")
+            if (
+                snapshot.partial or snapshot.incomplete_sources or not snapshot.devices
+                or snapshot.health == "unknown"
+                or any(d.reachable is None for d in snapshot.devices)
+            ):
+                raise ValueError("Verification requires complete snapshots with known health")
+        if not before.captured_at <= plan.approval.approved_at < after.captured_at <= verified_at:
+            raise ValueError("Post-change snapshot must follow approval and precede verification")
+        if (before.fabric, before.scope_key) != (after.fabric, after.scope_key):
+            raise ValueError("Verification snapshots must belong to the same fabric and scope")
+        targets = ({d.system_ip:d for d in before.devices if d.kind=="edge"}
+                   if plan.targets==("fabric",) else resolve(before,list(plan.targets)))
+        if plan.canary_targets and not resolve(before,list(plan.canary_targets)).keys() <= targets.keys():
+            raise ValueError("Canaries do not match baseline targets")
+        problems,gaps = verification_findings(
+            before,after,targets,list(plan.expected_outcomes),require_uuid=before.scope_key is not None,
+        )
         comparison = compare_snapshots(before, after)
-        rollback_recommended = comparison.verdict in {"regressed", "mixed"}
+        rollback_recommended = bool(problems) or comparison.verdict in {"regressed", "mixed"}
+        if gaps and not rollback_recommended:
+            raise ValueError("Inconclusive snapshot evidence for expected outcomes")
         status: PlanStatus = (
             "verification-failed" if rollback_recommended else "verification-passed"
         )
@@ -285,13 +313,14 @@ class ChangePlanStore:
             verified_at=verified_at,
             post_snapshot_id=after.id,
             comparison=comparison,
+            target_findings=tuple(problems+gaps),
             rollback_recommended=rollback_recommended,
             rollback_strategy=plan.rollback_strategy,
         )
         verified = plan.model_copy(
             update={"status": status, "verification": verification}
         )
-        self._save(verified)
+        self._save(plan, verified)
         return verified
 
     def cancel(
@@ -306,7 +335,7 @@ class ChangePlanStore:
         if plan.status in {"verification-passed", "verification-failed"}:
             raise ValueError("Verified change plans cannot be cancelled")
         cancelled = plan.model_copy(update={"status": "cancelled"})
-        self._save(cancelled)
+        self._save(plan, cancelled)
         return cancelled
 
     def assert_execution_enabled(self, plan_id: str) -> None:
@@ -332,9 +361,16 @@ class ChangePlanStore:
         if actor.tenant_id != plan.tenant_id:
             raise AuthorizationError("Actor is not authorized")
 
-    def _save(self, plan: ChangePlan) -> None:
+    def _save(self, previous: ChangePlan, updated: ChangePlan) -> None:
+        """Reject stale transitions even when another worker shares the database."""
         with self._lock, private_sqlite_connection(self.database_path) as connection:
-            self._write(connection, plan)
+            connection.execute("BEGIN IMMEDIATE")
+            row = connection.execute(
+                "SELECT payload FROM change_plans WHERE id = ?", (previous.id,)
+            ).fetchone()
+            if row is None or self._decrypt(row[0]) != previous:
+                raise ValueError("Change plan changed during review. Reload the plan.")
+            self._write(connection, updated)
 
     def _write(self, connection: sqlite3.Connection, plan: ChangePlan) -> None:
         payload = self._cipher.encrypt(canonical_json_bytes(plan.model_dump(mode="json")))

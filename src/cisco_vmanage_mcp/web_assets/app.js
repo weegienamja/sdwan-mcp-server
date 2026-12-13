@@ -499,7 +499,7 @@ function renderOverview(overview) {
   byId("health-light").setAttribute("aria-label", `Fabric health: ${overview.health}`);
   byId("device-count").textContent = overview.devices.total;
   byId("unreachable-count").textContent = overview.devices.unreachable;
-  byId("critical-count").textContent = overview.alarms.Critical || 0;
+  byId("critical-count").textContent = overview.alarm_severity_available ? (overview.alarms.Critical ?? 0) : "Unknown";
   byId("impact-scope").textContent = overview.impact.scope;
 
   const impact = byId("impact-panel");
@@ -974,7 +974,7 @@ function renderSnapshotHistory() {
       element("td", "", Number.isNaN(captured.getTime()) ? snapshot.captured_at : captured.toLocaleString()),
       element("td", snapshot.partial ? "partial-label" : "", snapshot.partial ? `${snapshot.health} · partial` : snapshot.health),
       element("td", "", String(snapshot.device_count)),
-      element("td", "", String(snapshot.critical_alarms)),
+      element("td", "", String(snapshot.critical_alarms ?? "Unknown")),
       element("td", snapshot.delayed_source_count ? "partial-label" : "", String(snapshot.delayed_source_count || 0)),
     );
     const controls = element("td", "");

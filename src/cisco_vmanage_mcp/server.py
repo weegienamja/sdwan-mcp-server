@@ -1,12 +1,14 @@
 """FastMCP server definition and tool registration."""
 
 import logging
+import os
 from contextlib import asynccontextmanager
 
+from anyio import move_on_after
 from mcp.server.fastmcp import FastMCP
 
 from cisco_vmanage_mcp import __version__
-from cisco_vmanage_mcp.client import VManageClient
+from cisco_vmanage_mcp.services.fabrics import Fleet
 from cisco_vmanage_mcp.telemetry import (
     initialize_ide_telemetry,
     shutdown_ide_telemetry,
@@ -22,24 +24,35 @@ from cisco_vmanage_mcp.tools import (
     tunnel_tools,
     version_tools,
 )
+from cisco_vmanage_mcp.tools.enterprise_tools import ENTERPRISE_TOOLS
 
 # Suppress noisy HTTP request logs that pollute MCP stdio transport
 logging.getLogger("httpx").setLevel(logging.WARNING)
 logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
+PROFILED = "DEMARC_FABRICS_FILE" in os.environ
+
+
 @asynccontextmanager
 async def app_lifespan(_server: FastMCP):
-    """Initialise and tear down the vManage client."""
-    client = VManageClient()
-    await initialize_ide_telemetry()
-    # Don't authenticate eagerly — the client.get() method
-    # handles lazy auth and re-auth on session expiry.
+    """Bind the tool surface and the grants to the same process configuration."""
+    if PROFILED != ("DEMARC_FABRICS_FILE" in os.environ):
+        raise RuntimeError("Restart the MCP server after changing its deployment profile.")
+    fleet = Fleet.from_environment()
+    state = {"fleet":fleet, "operator":next(iter(fleet.fabrics.values())).operator}
+    if not PROFILED:
+        state["vmanage"] = fleet.select("default").reader
     try:
-        yield {"vmanage": client}
+        if not PROFILED:
+            await initialize_ide_telemetry()
+        yield state
     finally:
-        await client.close()
-        await shutdown_ide_telemetry()
+        # The transport can cancel its whole task group while the lifespan is unwinding.
+        with move_on_after(10, shield=True):
+            await fleet.close()
+            if not PROFILED:
+                await shutdown_ide_telemetry()
 
 
 mcp = FastMCP(
@@ -49,7 +62,7 @@ mcp = FastMCP(
 # Official FastMCP currently exposes the low-level version only after construction.
 mcp._mcp_server.version = __version__
 
-for function, title in (
+LEGACY_TOOLS = (
     (alarm_tools.vmanage_list_alarms, "List Active Alarms"),
     (alarm_tools.vmanage_get_alarm_count, "Get Alarm Counts"),
     (alarm_tools.vmanage_list_events, "List System Events"),
@@ -71,7 +84,10 @@ for function, title in (
     (tunnel_tools.vmanage_get_bfd_sessions, "Get BFD Sessions"),
     (tunnel_tools.vmanage_get_omp_peers, "Get OMP Peers"),
     (version_tools.vmanage_check_version, "Check Server Version"),
-):
+)
+# Legacy tool calls have no fabric/site argument. Never expose them on a scoped connection.
+REGISTERED_TOOLS = ENTERPRISE_TOOLS if PROFILED else LEGACY_TOOLS + ENTERPRISE_TOOLS
+for function, title in REGISTERED_TOOLS:
     mcp.add_tool(function, annotations=read_only_annotations(title))
 
 

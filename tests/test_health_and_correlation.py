@@ -16,11 +16,10 @@ from cisco_vmanage_mcp.services.correlation import (
     correlate_fabric_state,
     diagnose_device,
 )
+from cisco_vmanage_mcp.services.evidence import parse_count
 from cisco_vmanage_mcp.services.health_check import (
     DataSource,
     HealthLevel,
-    _parse_bfd_count,
-    _parse_control_count,
     assess_device_health,
     assess_fabric_health,
     compute_alarm_signals,
@@ -96,24 +95,12 @@ CRITICAL_ALARMS = [{"severity": "Critical", "count": 3}, {"severity": "Major", "
 
 # --- Tests for health_check.py ---
 
-class TestParseHelpers:
-    def test_parse_bfd_count_int(self):
-        assert _parse_bfd_count(8) == 8
-
-    def test_parse_bfd_count_string(self):
-        assert _parse_bfd_count("8") == 8
-
-    def test_parse_bfd_count_dash(self):
-        assert _parse_bfd_count("--") == 0
-
-    def test_parse_bfd_count_none(self):
-        assert _parse_bfd_count(None) == 0
-
-    def test_parse_control_count_normal(self):
-        assert _parse_control_count(3) == 3
-
-    def test_parse_control_count_dash(self):
-        assert _parse_control_count("--") == 0
+@pytest.mark.parametrize(
+    ("value", "expected"),
+    [(8, 8), ("8", 8), ("--", None), (None, None), (3, 3), (0, 0), (-1, None), (True, None)],
+)
+def test_parse_session_count(value, expected):
+    assert parse_count(value) == expected
 
 
 class TestComputeDeviceHealth:
@@ -481,7 +468,6 @@ class TestDiagnoseDevice:
         client.get = AsyncMock(side_effect=[
             {"data": HEALTHY_FABRIC},  # fabric report: device list
             {"data": NO_ALARMS},       # fabric report: alarm count
-            {"data": HEALTHY_FABRIC},  # device health: device list
             {"data": []},              # device health: BFD
             {"data": []},              # device health: control
             {"data": []},              # device health: system status
@@ -572,3 +558,28 @@ class TestHandleApiError:
         from cisco_vmanage_mcp.utils.errors import handle_api_error
         result = handle_api_error(ValueError("something weird"))
         assert "Unexpected error" in result
+
+
+def test_multiple_fully_down_sites_do_not_imply_healthy_peers():
+    devices = [compute_device_health(row) for row in HEALTHY_FABRIC]
+    for site in ["200", "300"]:
+        raw = _make_device(f"edge-{site}", f"192.0.2.{len(devices)}", site, reachability="unreachable")
+        devices.append(compute_device_health(raw))
+    sites = _group_by_site(devices)
+    impact = _analyze_failure_scope(devices, sites)
+    assert impact.scope == "site"
+    assert impact.affected_sites == ["200", "300"]
+    assert len(_generate_root_causes(devices, sites, impact)) == 2
+
+
+@pytest.mark.asyncio
+async def test_truncated_inventory_does_not_establish_site_outage():
+    client = AsyncMock()
+    client.get.side_effect = [
+        {"data": ONE_EDGE_DOWN, "pageInfo": {"hasMoreData": True}},
+        {"data": NO_ALARMS},
+    ]
+    result = await correlate_fabric_state(client)
+    assert result.impact and result.impact.scope == "unknown"
+    assert result.impact.affected_devices == ["dc-cedge01"]
+    assert result.root_causes == []

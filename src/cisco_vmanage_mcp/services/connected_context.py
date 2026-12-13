@@ -11,6 +11,8 @@ from typing import Any, Literal, Protocol, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
+from cisco_vmanage_mcp.services.evidence import active_alarm_rows, complete_rows, rows_from
+
 TOPOLOGY_SCHEMA_VERSION = 1
 ACTION_SCHEMA_VERSION = 1
 DEVICE_SOURCE = "GET /dataservice/device"
@@ -664,22 +666,15 @@ def build_action_inbox(
     )
 
 
-def _response_rows(payload: Any) -> list[Mapping[str, Any]]:
-    if not isinstance(payload, Mapping):
-        return []
-    rows = payload.get("data", [])
-    if not isinstance(rows, list):
-        return []
-    return [row for row in rows if isinstance(row, Mapping)]
-
-
 async def _fetch_rows(
     client: ConnectedContextClient,
     endpoint: str,
     params: dict | None = None,
-) -> tuple[list[Mapping[str, Any]], bool]:
+) -> tuple[Sequence[Mapping[str, Any]], bool]:
     try:
-        return _response_rows(await client.get(endpoint, params=params)), True
+        payload = await client.get(endpoint, params=params)
+        rows = active_alarm_rows(payload) if endpoint == "/dataservice/alarms" else rows_from(payload)
+        return rows, complete_rows(payload)
     except Exception:
         return [], False
 
@@ -689,14 +684,18 @@ async def collect_topology(
     *,
     detail_limit: int = 100,
     concurrency: int = 8,
+    inventory_payload: dict | None = None,
 ) -> TopologyGraph:
     """Collect a bounded current topology while preserving partial evidence."""
-    if not 1 <= detail_limit <= 500:
-        raise ValueError("detail_limit must be between 1 and 500")
+    if not 1 <= detail_limit <= 20000:
+        raise ValueError("detail_limit must be between 1 and 20000")
     if not 1 <= concurrency <= 32:
         raise ValueError("concurrency must be between 1 and 32")
 
-    devices, devices_ok = await _fetch_rows(client, "/dataservice/device")
+    if inventory_payload is None:
+        devices, devices_ok = await _fetch_rows(client, "/dataservice/device")
+    else:
+        devices, devices_ok = rows_from(inventory_payload), complete_rows(inventory_payload)
     source_states: dict[str, SourceStatus] = {
         DEVICE_SOURCE: "ok" if devices_ok else "failed"
     }
@@ -713,7 +712,7 @@ async def collect_topology(
     async def bounded_fetch(
         endpoint: str,
         system_ip: str,
-    ) -> tuple[str, str, list[Mapping[str, Any]], bool]:
+    ) -> tuple[str, str, Sequence[Mapping[str, Any]], bool]:
         async with semaphore:
             rows, success = await _fetch_rows(
                 client,
@@ -750,7 +749,10 @@ async def collect_topology(
         devices,
         bfd_sessions,
         control_connections,
-        partial=(not devices_ok or detail_failed or len(edge_system_ips) > detail_limit),
+        partial=(
+            not devices_ok or not devices or detail_failed
+            or len(edge_system_ips) > len(selected_system_ips)
+        ),
         source_states=source_states,
     )
 

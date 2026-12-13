@@ -1,0 +1,80 @@
+{
+  "tenant": "example",
+  "operator": "regional-noc",
+  "fabrics": [
+    {
+      "id": "core",
+      "host": "core-manager.example.invalid",
+      "username_env": "CORE_MANAGER_USER",
+      "password_env": "CORE_MANAGER_PASSWORD",
+      "max_edges": 5000,
+      "requests_per_second": 8,
+      "concurrency": 6,
+      "interval_seconds": 1800,
+      "bulk_sessions": true,
+      "capture_hashes": false,
+      "detail_ttl_seconds": 0,
+      "sites": {
+        "101": {
+          "region": "north",
+          "owner": "Network Operations",
+          "criticality": "high",
+          "services": [
+            "voice",
+            "erp"
+          ],
+          "circuits": [
+            {
+              "reference": "TEST-101-A",
+              "provider": "Example Carrier",
+              "color": "mpls",
+              "system_ip": "192.0.2.11"
+            }
+          ]
+        }
+      },
+      "intents": [
+        {
+          "site": "101",
+          "vpn": 42,
+          "application": "voice",
+          "destination": "203.0.113.0/24",
+          "preferred": [
+            "mpls",
+            "biz-internet"
+          ],
+          "excluded": [
+            "lte"
+          ],
+          "sla_class": "gold",
+          "loss_percent": 1,
+          "latency_ms": 100,
+          "jitter_ms": 30
+        }
+      ],
+      "connectors": []
+    },
+    {
+      "id": "branch",
+      "host": "branch-manager.example.invalid",
+      "username_env": "BRANCH_MANAGER_USER",
+      "password_env": "BRANCH_MANAGER_PASSWORD",
+      "allowed_regions": [
+        "north"
+      ],
+      "allowed_sites": [
+        "101"
+      ],
+      "sites": {
+        "101": {
+          "region": "north",
+          "owner": "Branch Services",
+          "criticality": "normal",
+          "services": [
+            "erp"
+          ]
+        }
+      }
+    }
+  ]
+}

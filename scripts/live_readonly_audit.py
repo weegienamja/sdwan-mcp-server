@@ -1,4 +1,4 @@
-"""Run a sanitized read-only audit of every MCP tool against configured vManage."""
+"""Check all schemas and run the 21 single-Manager smoke tests. Do not query external feeds."""
 
 from __future__ import annotations
 
@@ -12,7 +12,7 @@ from mcp import ClientSession, StdioServerParameters
 from mcp.client.stdio import stdio_client
 from mcp.types import CallToolResult, TextContent
 
-EXPECTED_TOOL_COUNT = 21
+EXPECTED_TOOL_COUNT = 35
 
 
 def _result_text(result: CallToolResult) -> str:

@@ -14,6 +14,12 @@ from enum import StrEnum
 from typing import Any
 
 from cisco_vmanage_mcp.client import VManageClient
+from cisco_vmanage_mcp.services.evidence import (
+    complete_rows,
+    parse_alarm_counts,
+    parse_count,
+    rows_from,
+)
 
 
 class HealthLevel(StrEnum):
@@ -45,6 +51,11 @@ class DataFetchResult:
     error: str | None = None
     duration_ms: float = 0.0
 
+    def incomplete(self, reason: str) -> None:
+        """Retain usable rows but prevent treating the source as complete."""
+        self.success = False
+        self.error = self.error or reason
+
 
 @dataclass
 class HealthSignal:
@@ -66,8 +77,8 @@ class DeviceHealth:
     device_type: str
     device_model: str
     reachable: bool
-    bfd_sessions: int
-    control_connections: int
+    bfd_sessions: int | None
+    control_connections: int | None
     state: str
     signals: list[HealthSignal] = field(default_factory=list)
 
@@ -95,6 +106,20 @@ class FabricHealthReport:
     alarm_counts: dict[str, int] = field(default_factory=dict)
     partial: bool = False
     incomplete_sources: list[str] = field(default_factory=list)
+
+    @property
+    def total_edge_bfd(self) -> int | None:
+        counts = [d.bfd_sessions for d in self.devices if d.device_type == "vedge"]
+        if not counts or None in counts or DataSource.DEVICE_LIST.value in self.incomplete_sources:
+            return None
+        return sum(count for count in counts if count is not None)
+
+    def record(self, *results: DataFetchResult) -> None:
+        self.fetch_results.extend(results)
+        for result in results:
+            if not result.success:
+                self.partial = True
+                self.incomplete_sources.append(result.source.value)
 
     @property
     def overall_health(self) -> HealthLevel:
@@ -130,79 +155,33 @@ async def _fetch_with_tracking(
             client.get(endpoint, params=params),
             timeout=timeout_s,
         )
-        duration = (time.monotonic() - start) * 1000
-        if not isinstance(data, dict):
-            return DataFetchResult(
-                source=source,
-                success=False,
-                error=f"Unexpected {type(data).__name__} response",
-                duration_ms=round(duration, 1),
-            )
-        return DataFetchResult(
-            source=source,
-            success=True,
-            data=data,
-            duration_ms=round(duration, 1),
-        )
+        result = DataFetchResult(source, True, data if isinstance(data, dict) else None)
+        if not complete_rows(data):
+            result.incomplete("Missing, malformed or truncated data rows")
     except TimeoutError:
-        duration = (time.monotonic() - start) * 1000
-        return DataFetchResult(
-            source=source,
-            success=False,
-            error=f"Timed out after {timeout_s:.0f}s",
-            duration_ms=round(duration, 1),
-        )
-    except Exception as e:
-        duration = (time.monotonic() - start) * 1000
-        return DataFetchResult(
-            source=source,
-            success=False,
-            error=f"{type(e).__name__}: {str(e)}",
-            duration_ms=round(duration, 1),
-        )
+        result = DataFetchResult(source, False, error=f"Timed out after {timeout_s:.0f}s")
+    except Exception as exc:
+        # Upstream exception text may include private request or response details.
+        result = DataFetchResult(source, False, error=type(exc).__name__)
+    result.duration_ms = round((time.monotonic() - start) * 1000, 1)
+    return result
 
 
 def _response_rows(fetch: DataFetchResult) -> list[dict[str, Any]]:
-    """Return mapping rows from a successful tracked response."""
-    if not fetch.success or fetch.data is None:
-        return []
-    rows = fetch.data.get("data", [])
-    if not isinstance(rows, list):
-        return []
-    return [row for row in rows if isinstance(row, dict)]
-
-
-def _parse_bfd_count(value) -> int:
-    """Safely parse BFD session count from device data (can be '--' or int)."""
-    if value is None or value == "--":
-        return 0
-    try:
-        return int(value)
-    except (ValueError, TypeError):
-        return 0
-
-
-def _parse_control_count(value) -> int:
-    """Safely parse control connection count from device data."""
-    if value is None or value == "--":
-        return 0
-    try:
-        return int(value)
-    except (ValueError, TypeError):
-        return 0
+    return rows_from(fetch.data)
 
 
 def compute_device_health(raw_device: dict) -> DeviceHealth:
     """Compute health signals for a single device from the device list entry."""
-    hostname = raw_device.get("host-name", "N/A")
-    system_ip = raw_device.get("system-ip", "N/A")
+    hostname = str(raw_device.get("host-name") or "N/A")
+    system_ip = str(raw_device.get("system-ip") or raw_device.get("deviceId") or "N/A")
     site_id = str(raw_device.get("site-id", "N/A"))
-    device_type = raw_device.get("device-type", "N/A")
-    device_model = raw_device.get("device-model", "N/A")
-    reachable = raw_device.get("reachability", "").lower() == "reachable"
-    bfd = _parse_bfd_count(raw_device.get("bfdSessions"))
-    ctrl = _parse_control_count(raw_device.get("controlConnections"))
-    state = raw_device.get("state", "N/A")
+    device_type = str(raw_device.get("device-type") or "N/A").strip().lower()
+    device_model = str(raw_device.get("device-model") or "N/A")
+    reachable = str(raw_device.get("reachability")).strip().lower() == "reachable"
+    bfd = parse_count(raw_device.get("bfdSessions"))
+    ctrl = parse_count(raw_device.get("controlConnections"))
+    state = str(raw_device.get("state") or "N/A").strip().lower()
 
     dh = DeviceHealth(
         hostname=hostname,
@@ -216,6 +195,15 @@ def compute_device_health(raw_device: dict) -> DeviceHealth:
         state=state,
     )
 
+    if reachable and device_type == "vedge" and (bfd is None or ctrl is None):
+        dh.signals.append(HealthSignal(
+            level=HealthLevel.UNKNOWN,
+            component=f"device/{hostname}/sessions",
+            summary=f"{hostname} has incomplete session counters",
+            detail="BFD or control connection counts are unavailable.",
+            source=DataSource.DEVICE_LIST,
+        ))
+
     # Signal: unreachable device
     if not reachable:
         dh.signals.append(HealthSignal(
@@ -223,8 +211,7 @@ def compute_device_health(raw_device: dict) -> DeviceHealth:
             component=f"device/{hostname}",
             summary=f"{hostname} is unreachable",
             detail=(
-                f"{hostname} ({system_ip}) at site {site_id} is unreachable with "
-                f"{bfd} BFD sessions and {ctrl} control connections."
+                f"{hostname} ({system_ip}) at site {site_id} is unreachable."
             ),
             source=DataSource.DEVICE_LIST,
             evidence={"reachability": "unreachable", "bfd": bfd, "control": ctrl},
@@ -327,39 +314,38 @@ async def assess_fabric_health(client: VManageClient) -> FabricHealthReport:
         _fetch_with_tracking(client, DataSource.ALARM_COUNT, "/dataservice/alarms/count"),
     )
 
-    report.fetch_results = [device_fetch, alarm_fetch]
+    for raw in _response_rows(device_fetch):
+        if str(raw.get("reachability")).strip().lower() not in {"reachable", "unreachable"}:
+            device_fetch.incomplete("Device reachability unavailable")
+            continue
+        device = compute_device_health(raw)
+        if device.device_type not in {"vedge", "vmanage", "vsmart", "vbond"}:
+            device_fetch.incomplete("Device role unavailable")
+            continue
+        if (
+            device.system_ip == "N/A"
+            or device.state not in {"green", "yellow", "red"}
+            or any(signal.level == HealthLevel.UNKNOWN for signal in device.signals)
+        ):
+            device_fetch.incomplete("Incomplete device health fields")
+        report.devices.append(device)
+    if not report.devices:
+        device_fetch.incomplete("No usable device inventory")
 
-    # Process device data
-    if device_fetch.success:
-        devices_raw = _response_rows(device_fetch)
-        if devices_raw:
-            for raw in devices_raw:
-                dh = compute_device_health(raw)
-                report.devices.append(dh)
-        else:
-            report.partial = True
-            report.incomplete_sources.append(device_fetch.source.value)
-    else:
-        report.partial = True
-        report.incomplete_sources.append(device_fetch.source.value)
-
-    # Process alarm data
-    if alarm_fetch.success:
-        raw_counts = _response_rows(alarm_fetch)
-        if raw_counts and "severity" in raw_counts[0]:
-            for item in raw_counts:
-                report.alarm_counts[item.get("severity", "Unknown")] = item.get("count", 0)
-        alarm_signals = compute_alarm_signals(report.alarm_counts)
-        report.signals.extend(alarm_signals)
-    else:
-        report.partial = True
-        report.incomplete_sources.append(alarm_fetch.source.value)
-
+    try:
+        if alarm_fetch.success:
+            report.alarm_counts = parse_alarm_counts((alarm_fetch.data or {}).get("data"))
+    except ValueError as exc:
+        alarm_fetch.incomplete(str(exc))
+    if report.alarm_counts.get("Total Active", 0):
+        alarm_fetch.incomplete("Active alarm severity breakdown unavailable")
+    report.signals.extend(compute_alarm_signals(report.alarm_counts))
+    report.record(device_fetch, alarm_fetch)
     return report
 
 
 def _bfd_detail_signal(hostname: str, sessions: list[dict[str, Any]]) -> HealthSignal | None:
-    down_sessions = [session for session in sessions if session.get("state", "").lower() != "up"]
+    down_sessions = [session for session in sessions if str(session.get("state")).lower() != "up"]
     if not down_sessions:
         return None
     return HealthSignal(
@@ -369,7 +355,7 @@ def _bfd_detail_signal(hostname: str, sessions: list[dict[str, Any]]) -> HealthS
         detail=(
             f"Out of {len(sessions)} BFD sessions, {len(down_sessions)} are not up. "
             f"Affected peers: "
-            f"{', '.join(session.get('system-ip', '?') for session in down_sessions[:5])}."
+            f"{', '.join(str(session.get('system-ip') or '?') for session in down_sessions[:5])}."
         ),
         source=DataSource.BFD_SESSIONS,
         evidence={
@@ -384,7 +370,7 @@ def _control_detail_signal(
     hostname: str,
     connections: list[dict[str, Any]],
 ) -> HealthSignal | None:
-    non_up = [connection for connection in connections if connection.get("state", "").lower() != "up"]
+    non_up = [connection for connection in connections if str(connection.get("state")).lower() != "up"]
     if not non_up:
         return None
     return HealthSignal(
@@ -394,7 +380,7 @@ def _control_detail_signal(
         detail=(
             f"Out of {len(connections)} control connections, {len(non_up)} are not in 'up' state. "
             f"Affected peers: "
-            f"{', '.join(connection.get('system-ip', '?') for connection in non_up[:5])}."
+            f"{', '.join(str(connection.get('system-ip') or '?') for connection in non_up[:5])}."
         ),
         source=DataSource.CONTROL_CONNECTIONS,
         evidence={"total": len(connections), "not_up": len(non_up)},
@@ -404,9 +390,9 @@ def _control_detail_signal(
 def _cpu_signal(hostname: str, status: dict[str, Any]) -> HealthSignal | None:
     try:
         cpu_5 = float(status.get("min5_avg", 0))
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         return None
-    if cpu_5 <= 70:
+    if not 70 < cpu_5 <= 100:
         return None
     critical = cpu_5 > 90
     return HealthSignal(
@@ -429,7 +415,7 @@ def _memory_signal(hostname: str, status: dict[str, Any]) -> HealthSignal | None
     try:
         mem_used = int(status.get("mem_used", 0))
         mem_free = int(status.get("mem_free", 1))
-    except (ValueError, TypeError):
+    except (ValueError, TypeError, OverflowError):
         return None
     total = mem_used + mem_free
     mem_pct = (mem_used / total) * 100 if total > 0 else 0
@@ -477,11 +463,25 @@ async def assess_device_health(
     Fetches device list, BFD sessions, control connections, and system status
     concurrently, then computes health signals.
     """
-    fetch_results: list[DataFetchResult] = []
-
-    # Fetch all data concurrently
-    device_fetch, bfd_fetch, control_fetch, status_fetch = await asyncio.gather(
+    inventory, details = await asyncio.gather(
         _fetch_with_tracking(client, DataSource.DEVICE_LIST, "/dataservice/device"),
+        fetch_device_details(client, system_ip),
+    )
+    target = next(
+        (row for row in _response_rows(inventory)
+         if system_ip in (row.get("system-ip"), row.get("deviceId"))),
+        None,
+    )
+    device = compute_device_health(target) if target else None
+    if device:
+        enrich_device(device, details)
+    return device, [inventory, *details]
+
+
+async def fetch_device_details(
+    client: VManageClient, system_ip: str,
+) -> tuple[DataFetchResult, DataFetchResult, DataFetchResult]:
+    bfd, control, status = await asyncio.gather(
         _fetch_with_tracking(
             client, DataSource.BFD_SESSIONS,
             "/dataservice/device/bfd/sessions",
@@ -499,25 +499,25 @@ async def assess_device_health(
         ),
     )
 
-    fetch_results = [device_fetch, bfd_fetch, control_fetch, status_fetch]
+    for detail in (bfd, control):
+        if any(not row.get("state") for row in _response_rows(detail)):
+            detail.incomplete("Session state unavailable")
+    statuses = _response_rows(status)
+    if not statuses or not statuses[0]:
+        status.incomplete("No system status returned")
+    return bfd, control, status
 
-    # Find the target device
-    if not device_fetch.success or not device_fetch.data:
-        return None, fetch_results
 
-    devices_raw = _response_rows(device_fetch)
-    target = next(
-        (d for d in devices_raw
-         if d.get("system-ip") == system_ip or d.get("deviceId") == system_ip),
-        None,
-    )
-
-    if target is None:
-        return None, fetch_results
-
-    dh = compute_device_health(target)
-    dh.signals.extend(
-        _device_detail_signals(dh.hostname, bfd_fetch, control_fetch, status_fetch)
-    )
-
-    return dh, fetch_results
+def enrich_device(
+    device: DeviceHealth, details: tuple[DataFetchResult, DataFetchResult, DataFetchResult],
+) -> None:
+    device.signals.extend(_device_detail_signals(device.hostname, *details))
+    for result in details:
+        if not result.success:
+            device.signals.append(HealthSignal(
+                level=HealthLevel.UNKNOWN,
+                component=f"device/{device.hostname}/detail",
+                summary=f"Incomplete evidence from {result.source.value}",
+                detail=result.error or "Unavailable",
+                source=result.source,
+            ))

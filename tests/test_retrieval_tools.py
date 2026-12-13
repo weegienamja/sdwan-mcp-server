@@ -258,3 +258,106 @@ async def test_event_device_filter_is_applied_locally() -> None:
 
 def test_event_query_can_be_disabled() -> None:
     assert alarm_tools._build_event_query(0, None) is None
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("mode", ["ok", "failed", "truncated", "missing"])
+async def test_tunnel_quality_is_optional_source_labelled_and_independent(mode):
+    class PathClient(RecordingClient):
+        async def get(self, endpoint, params=None):
+            if endpoint != "/dataservice/device/app-route/statistics":
+                return await super().get(endpoint, params)
+            self.operations.append(("GET", endpoint))
+            assert params == {"deviceId": "10.0.0.1"}
+            if mode == "failed":
+                raise RuntimeError("private upstream detail")
+            return {
+                "pageInfo": {"hasMoreData": mode == "truncated"},
+                "data": [{
+                    "remote-system-ip": "10.0.0.9",
+                    "local-color": "mpls",
+                    "remote-color": "biz-internet",
+                    "average-latency": "24.5",
+                    "average-jitter": "--" if mode == "missing" else 0,
+                    "mean-loss": 0.2,
+                }],
+            }
+
+    client = PathClient()
+    ctx = tool_context(client)
+    default = await tunnel_tools.vmanage_list_tunnels("10.0.0.1", ctx, "json")
+    assert "path_quality" not in json.loads(default)
+    assert client.operations == [("GET", "/dataservice/device/tunnel/statistics")]
+    result = json.loads(await tunnel_tools.vmanage_list_tunnels(
+        "10.0.0.1", ctx, "json", include_path_quality=True,
+    ))
+    assert len(client.operations) == 3
+    assert result["tunnels"] == json.loads(default)["tunnels"]
+    assert result["partial"] == (mode != "ok")
+    quality = result["path_quality"]
+    assert quality["source"] == "GET /dataservice/device/app-route/statistics"
+    markdown = await tunnel_tools.vmanage_list_tunnels("10.0.0.1", ctx, include_path_quality=True)
+    assert "private upstream detail" not in markdown
+    assert ("Partial evidence" in markdown) == (mode != "ok")
+    if mode == "failed":
+        assert quality["paths"] == []
+    else:
+        sample = quality["paths"][0]
+        assert sample["peer_system_ip"] == "10.0.0.9"
+        assert sample["latency_ms"] == 24.5
+        assert sample["loss_percent"] == 0.2
+        assert sample["jitter_ms"] == (None if mode == "missing" else 0)
+        assert "24.5" in markdown
+
+
+@pytest.mark.asyncio
+async def test_alarm_page_handles_timestamp_types_cleared_rows_and_field_aliases():
+    class AlarmClient:
+        async def get(self, endpoint, params=None):
+            return {
+                "pageInfo": {"hasMoreData": True},
+                "data": [
+                    {"severity": "Critical", "entry_time": NOW_MS - 100, "host_name": "older"},
+                    {"severity": "critical", "entry_time": str(NOW_MS), "host_name": "newer"},
+                    {"severity": "Critical", "entry_time": NOW_MS, "cleared": True},
+                    {"severity": "Critical", "entry_time": "not-a-date"},
+                ],
+            }
+
+    page = json.loads(await alarm_tools.vmanage_list_alarms(
+        tool_context(AlarmClient()), severity="Critical", response_format="json",
+    ))
+    assert page["partial"]
+    assert [row["hostname"] for row in page["alarms"]] == ["newer", "older"]
+
+
+@pytest.mark.asyncio
+async def test_flat_active_alarm_total_is_not_zero_critical_alarms():
+    class AlarmClient(RecordingClient):
+        async def get(self, endpoint, params=None):
+            if endpoint == "/dataservice/alarms/count":
+                return {"data": [{"count": "4", "cleared_count": 1}]}
+            return await super().get(endpoint, params)
+
+    ctx = tool_context(AlarmClient())
+    summary = json.loads(await health_tools.vmanage_get_fabric_summary(ctx, "json"))
+    counts = json.loads(await alarm_tools.vmanage_get_alarm_count(ctx, "json"))
+    assert summary["alarm_counts"] == counts["alarm_counts"] == {"Total Active": 4, "Total Cleared": 1}
+    assert summary["partial"]
+    assert summary["alarms_critical"] is None
+    assert "Severity breakdown unavailable" in await health_tools.vmanage_get_fabric_summary(ctx)
+
+
+@pytest.mark.asyncio
+async def test_running_config_does_not_repeat_failed_reads():
+    from cisco_vmanage_mcp.client import PermissionError
+
+    class DeniedClient(RecordingClient):
+        async def get_raw(self, endpoint: str, params=None) -> str:
+            self.operations.append(("GET_RAW", endpoint))
+            raise PermissionError("denied", 403)
+
+    client = DeniedClient()
+    result = await config_tools.vmanage_get_running_config("edge", tool_context(client))
+    assert result.startswith("Error: Permission denied")
+    assert client.operations == [("GET_RAW", "/dataservice/template/config/running/edge")]

@@ -26,15 +26,8 @@ async def vmanage_get_running_config(
     try:
         vmanage = ctx.request_context.lifespan_context["vmanage"]
 
-        try:
-            raw = await vmanage.get_raw(
-                f"/dataservice/template/config/running/{device_uuid}"
-            )
-        except Exception:
-            data = await vmanage.get(
-                f"/dataservice/template/config/running/{device_uuid}"
-            )
-            raw = json.dumps(data, indent=2)
+        # The client already handles transient retries and returns either text or JSON as text.
+        raw = await vmanage.get_raw(f"/dataservice/template/config/running/{device_uuid}")
 
         if response_format == "json":
             return json.dumps(

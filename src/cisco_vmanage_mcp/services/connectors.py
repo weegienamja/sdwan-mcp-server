@@ -235,8 +235,8 @@ class StreamableHTTPMCPToolCaller:
         ca_bundle: str | None = None,
     ) -> None:
         parsed = urlsplit(url)
-        if parsed.scheme != "https" or not parsed.hostname:
-            raise ValueError("Remote MCP connector URL must use HTTPS")
+        if parsed.scheme != "https" or not parsed.hostname or parsed.username is not None or parsed.password is not None:
+            raise ValueError("Remote MCP connector URL must use credential-free HTTPS")
         if not token:
             raise ValueError("Remote MCP connector token is required")
         self.url = url
@@ -271,6 +271,11 @@ class StreamableHTTPMCPToolCaller:
                 )
             )
             await session.initialize()
+            tools = (await session.list_tools()).tools
+            match = next((tool for tool in tools if tool.name == name), None)
+            hints = match.annotations if match is not None else None
+            if not hints or hints.readOnlyHint is not True or hints.destructiveHint is True:
+                raise ValueError("Remote connector must advertise a read-only tool")
             result = await session.call_tool(name, arguments=arguments)
         payload = result.model_dump(mode="json", by_alias=True)
         if payload.get("isError"):
@@ -375,7 +380,7 @@ class HTTPJSONConnector:
             response.raise_for_status()
             payload = response.json()
         if isinstance(payload, dict):
-            raw_items = payload.get("items", payload.get("data", payload.get("results", payload)))
+            raw_items = payload.get("items", payload.get("data", payload.get("results", payload.get("result", payload))))
         else:
             raw_items = payload
         if not isinstance(raw_items, list):
@@ -444,6 +449,8 @@ class ThousandEyesConnector:
             tool = tool_by_capability[capability]
         except KeyError as exc:
             raise ValueError(f"Unsupported ThousandEyes capability: {capability}") from exc
+        if not tool.lower().startswith(("get_", "list_", "read_", "search_")):
+            raise ValueError("Only approved read tools can supply ThousandEyes evidence")
         arguments = {
             key: value
             for key, value in context.items()
@@ -595,4 +602,15 @@ def build_default_registry() -> ConnectorRegistry:
             data_classification="restricted",
         )
     )
+    for connector_id, label, capability in (
+        ("cmdb", "Circuit and service ownership", "ownership"),
+        ("servicenow", "ServiceNow", "incidents"),
+    ):
+        prefix = connector_id.upper()
+        registry.register(_http_connector_from_environment(
+            connector_id=connector_id, display_name=label, capability=capability,
+            url_name=f"{prefix}_EVIDENCE_URL", credential_env_name=f"{prefix}_EVIDENCE_TOKEN",
+            auth_scheme_name=f"{prefix}_EVIDENCE_AUTH_SCHEME",
+            handoff_url_name=f"{prefix}_HANDOFF_URL", data_classification="restricted",
+        ))
     return registry

@@ -6,6 +6,13 @@ import time
 from mcp.server.fastmcp import Context
 
 from cisco_vmanage_mcp.services.audit import audit_tool
+from cisco_vmanage_mcp.services.evidence import (
+    active_alarm_rows,
+    complete_rows,
+    parse_alarm_counts,
+    parse_count,
+    rows_from,
+)
 from cisco_vmanage_mcp.tools.parameters import (
     AlarmSeverity,
     EventSystemIP,
@@ -21,6 +28,10 @@ from cisco_vmanage_mcp.utils.formatters import (
     format_alarm_markdown,
     format_events_markdown,
 )
+
+
+def _timestamp(row: dict) -> int:
+    return parse_count(row.get("entry_time")) or parse_count(row.get("receive_time")) or 0
 
 
 def _build_event_query(hours_back: int, system_ip: str | None) -> str | None:
@@ -73,22 +84,21 @@ async def vmanage_list_alarms(
         # Use GET for alarms; apply time filter client-side
         data = await vmanage.get("/dataservice/alarms")
 
-        alarms = data.get("data", [])
+        alarms = active_alarm_rows(data)
 
         # Filter by time if hours_back specified
         if hours_back:
-            import time
             cutoff = int(time.time() * 1000) - (hours_back * 3600 * 1000)
             alarms = [
                 a for a in alarms
-                if int(a.get("entry_time", 0) or 0) >= cutoff
+                if _timestamp(a) >= cutoff
             ]
 
         if severity:
             alarms = [a for a in alarms if a.get("severity") == severity]
 
         severity_order = {"Critical": 0, "Major": 1, "Medium": 2, "Minor": 3}
-        alarms.sort(key=lambda a: (severity_order.get(a.get("severity", ""), 4), a.get("entry_time", "")))
+        alarms.sort(key=lambda a: (severity_order.get(a.get("severity", ""), 4), -_timestamp(a)))
 
         total = len(alarms)
         alarms = alarms[offset : offset + limit]
@@ -96,6 +106,7 @@ async def vmanage_list_alarms(
         if response_format == "json":
             return json.dumps(
                 {
+                    "partial": not complete_rows(data),
                     "total": total,
                     "count": len(alarms),
                     "offset": offset,
@@ -104,8 +115,8 @@ async def vmanage_list_alarms(
                         {
                             "severity": a.get("severity", "N/A"),
                             "type": a.get("type", "N/A"),
-                            "hostname": a.get("host-name", "N/A"),
-                            "system_ip": a.get("system-ip", "N/A"),
+                            "hostname": a.get("host-name", a.get("host_name", "N/A")),
+                            "system_ip": a.get("system-ip", a.get("system_ip", "N/A")),
                             "active_time": a.get("active-time", "N/A"),
                             "message": a.get("message", "N/A"),
                         }
@@ -115,7 +126,8 @@ async def vmanage_list_alarms(
                 indent=2,
             )
         else:
-            return format_alarm_markdown(alarms, total)
+            result = format_alarm_markdown(alarms, total)
+            return result if complete_rows(data) else "Partial Manager response.\n" + result
 
     except Exception as e:
         return handle_api_error(e)
@@ -134,17 +146,12 @@ async def vmanage_get_alarm_count(
         vmanage = ctx.request_context.lifespan_context["vmanage"]
         data = await vmanage.get("/dataservice/alarms/count")
 
-        raw_counts = data.get("data", [])
-        counts = {}
-        if raw_counts:
-            if "severity" in raw_counts[0]:
-                for item in raw_counts:
-                    sev = item.get("severity", "Unknown")
-                    count = item.get("count", 0)
-                    counts[sev] = count
-            else:
-                counts["Total Active"] = raw_counts[0].get("count", 0)
-                counts["Total Cleared"] = raw_counts[0].get("cleared_count", 0)
+        if not complete_rows(data):
+            return "Error: Alarm counts are incomplete."
+        try:
+            counts = parse_alarm_counts(data.get("data"))
+        except ValueError as exc:
+            return f"Error: {exc}"
 
         if response_format == "json":
             return json.dumps({"alarm_counts": counts}, indent=2)
@@ -177,7 +184,7 @@ async def vmanage_list_events(
             params={"query": query} if query else None,
         )
 
-        events = data.get("data", [])
+        events = rows_from(data)
 
         if system_ip:
             events = [
@@ -192,15 +199,10 @@ async def vmanage_list_events(
             cutoff = int(time.time() * 1000) - (hours_back * 3600 * 1000)
             events = [
                 e for e in events
-                if int(e.get("entry_time", e.get("receive_time", 0)) or 0) >= cutoff
+                if _timestamp(e) >= cutoff
             ]
 
-        events.sort(
-            key=lambda event: int(
-                event.get("entry_time", event.get("receive_time", 0)) or 0
-            ),
-            reverse=True,
-        )
+        events.sort(key=_timestamp, reverse=True)
 
         total = len(events)
         events = events[offset : offset + limit]
@@ -208,6 +210,7 @@ async def vmanage_list_events(
         if response_format == "json":
             return json.dumps(
                 {
+                    "partial": not complete_rows(data),
                     "total": total,
                     "count": len(events),
                     "offset": offset,
@@ -226,7 +229,8 @@ async def vmanage_list_events(
                 indent=2,
             )
         else:
-            return format_events_markdown(events, total)
+            result = format_events_markdown(events, total)
+            return result if complete_rows(data) else "Partial Manager response.\n" + result
 
     except Exception as e:
         return handle_api_error(e)

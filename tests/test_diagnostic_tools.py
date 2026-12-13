@@ -154,3 +154,85 @@ async def test_incident_summary_formats_and_audiences(
         assert "Fabric Status Summary" in result
     else:
         assert "Incident Report (Engineer)" in result
+
+
+class EvidenceClient(DiagnosticClient):
+    def __init__(self, *, edge=None, alarms=None, failures=(), truncated=False):
+        super().__init__()
+        self.edge = edge or {}
+        self.alarms = alarms
+        self.failures = failures
+        self.truncated = truncated
+        self.calls = []
+
+    async def close(self) -> None:
+        pass
+
+    async def get(self, endpoint, params=None):
+        self.calls.append(endpoint)
+        if endpoint in self.failures:
+            raise RuntimeError("private upstream detail")
+        result = await super().get(endpoint, params)
+        if endpoint == "/dataservice/device":
+            result["data"][1].update(self.edge)
+            result["pageInfo"] = {"hasMoreData": self.truncated}
+        if endpoint == "/dataservice/alarms/count" and self.alarms is not None:
+            return {"data": self.alarms}
+        return result
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize(
+    ("inputs", "expected", "partial"),
+    [
+        ({"edge": {"bfdSessions": 0}}, "PROCEED WITH CAUTION", False),
+        ({"edge": {"controlConnections": 0}}, "PROCEED WITH CAUTION", False),
+        ({"edge": {"state": "RED"}}, "NO-GO", False),
+        ({"edge": {"state": "yellow"}}, "PROCEED WITH CAUTION", False),
+        ({"edge": {"reachability": None}}, "NO-GO", True),
+        ({"edge": {"bfdSessions": "--"}}, "NO-GO", True),
+        ({"truncated": True}, "NO-GO", True),
+        ({"alarms": [{"count": 2, "cleared_count": 4}]}, "NO-GO", True),
+        ({"alarms": [{"count": 0, "cleared_count": 4}]}, "GO", False),
+        ({"alarms": [{"severity": "CRITICAL", "count": "1"}]}, "NO-GO", False),
+        ({"alarms": [{"severity": "Major", "count": "2"}]}, "PROCEED WITH CAUTION", False),
+        ({"alarms": [{"severity": "Critical", "count": -1}]}, "NO-GO", True),
+        ({"alarms": [{"severity": "Critical", "count": True}]}, "NO-GO", True),
+        ({"alarms": [{"severity": "Critical"}]}, "NO-GO", True),
+        ({"alarms": [{"severity": "Critical", "count": 0}, None]}, "NO-GO", True),
+        ({"alarms": []}, "NO-GO", True),
+    ],
+)
+async def test_readiness_agrees_across_mcp_and_browser(inputs, expected, partial):
+    from cisco_vmanage_mcp.webapp import EvidenceAssistant
+
+    client = EvidenceClient(**inputs)
+    result = json.loads(await diagnostic_tools.vmanage_pre_change_validation(
+        ctx=tool_context(client), response_format="json",
+    ))
+    assert result["recommendation"] == expected
+    assert result["partial"] is partial
+    if partial:
+        assert result["incomplete_sources"]
+        assert any(not source["success"] for source in result["data_sources"])
+    answer = await EvidenceAssistant(client).ask("Is it safe to push a change?")
+    assert answer["status"] == {"PROCEED WITH CAUTION": "caution"}.get(expected, expected.lower())
+
+
+@pytest.mark.asyncio
+async def test_diagnosis_uses_one_inventory_and_reports_missing_detail():
+    source = "/dataservice/device/bfd/sessions"
+    client = EvidenceClient(failures=(source,))
+    result = await diagnostic_tools.vmanage_diagnose_device(
+        "10.0.0.1", ctx=tool_context(client), response_format="json",
+    )
+    assert client.calls.count("/dataservice/device") == 1
+    assert len(client.calls) == 5
+    payload = json.loads(result)
+    assert payload["partial"] is True
+    assert payload["incomplete_sources"] == [f"GET {source}"]
+    assert payload["device"]["health"] == "unknown"
+    markdown = await diagnostic_tools.vmanage_diagnose_device("10.0.0.1", ctx=tool_context(client))
+    assert "partial" in markdown
+    assert "No issues detected" not in markdown
+    assert "private upstream detail" not in markdown

@@ -1,10 +1,13 @@
 """System health and fabric summary MCP tools."""
 
 import json
+from collections import Counter
 
 from mcp.server.fastmcp import Context
 
 from cisco_vmanage_mcp.services.audit import audit_tool
+from cisco_vmanage_mcp.services.evidence import severity_available
+from cisco_vmanage_mcp.services.health_check import assess_fabric_health
 from cisco_vmanage_mcp.tools.parameters import ResponseFormat, SystemIP
 from cisco_vmanage_mcp.utils.errors import handle_api_error
 from cisco_vmanage_mcp.utils.formatters import (
@@ -128,77 +131,35 @@ async def vmanage_get_fabric_summary(
     try:
         vmanage = ctx.request_context.lifespan_context["vmanage"]
 
-        # Fetch device list and alarm counts (the only 2 API calls needed)
-        device_data = await vmanage.get("/dataservice/device")
-        alarm_data = await vmanage.get("/dataservice/alarms/count")
-
-        devices = device_data.get("data", [])
-
-        # Count by type
-        vmanage_count = sum(1 for d in devices if d.get("device-type") == "vmanage")
-        vsmart_count = sum(1 for d in devices if d.get("device-type") == "vsmart")
-        vbond_count = sum(1 for d in devices if d.get("device-type") == "vbond")
-        wan_edges = [d for d in devices if d.get("device-type") == "vedge"]
-
-        controllers = vmanage_count + vsmart_count + vbond_count
-
-        # Reachability
-        wan_edges_reachable = sum(1 for d in wan_edges if d.get("reachability") == "reachable")
-        wan_edges_unreachable = sum(1 for d in wan_edges if d.get("reachability") == "unreachable")
-
-        # Device states
-        state_green = sum(1 for d in devices if d.get("state") == "green")
-        state_yellow = sum(1 for d in devices if d.get("state") == "yellow")
-        state_red = sum(1 for d in devices if d.get("state") == "red")
-
-        # BFD sessions from device list (no extra API calls)
-        total_bfd = 0
-        for d in wan_edges:
-            bfd = d.get("bfdSessions", "--")
-            if bfd and bfd != "--":
-                try:
-                    total_bfd += int(bfd)
-                except (ValueError, TypeError):
-                    pass
-
-        # Unreachable devices
-        unreachable_devices = [
-            {
-                "hostname": d.get("host-name", "N/A"),
-                "system_ip": d.get("system-ip", "N/A"),
-                "site_id": d.get("site-id", "N/A"),
-            }
-            for d in devices
-            if d.get("reachability") == "unreachable"
-        ]
-
-        # Parse alarm counts -- handle both severity-keyed and flat formats
-        alarm_counts = {}
-        alarm_items = alarm_data.get("data", [])
-        if alarm_items:
-            if "severity" in alarm_items[0]:
-                for item in alarm_items:
-                    alarm_counts[item.get("severity", "Unknown")] = item.get("count", 0)
-            else:
-                alarm_counts["Total Active"] = alarm_items[0].get("count", 0)
-
+        report = await assess_fabric_health(vmanage)
+        roles = Counter(d.device_type for d in report.devices)
+        states = Counter(d.state for d in report.devices)
+        edges = [d for d in report.devices if d.device_type == "vedge"]
+        counts = report.alarm_counts
+        known = severity_available(counts)
         summary = {
-            "controllers": controllers,
-            "vmanage_count": vmanage_count,
-            "vsmart_count": vsmart_count,
-            "vbond_count": vbond_count,
-            "wan_edges": len(wan_edges),
-            "wan_edges_reachable": wan_edges_reachable,
-            "wan_edges_unreachable": wan_edges_unreachable,
-            "state_green": state_green,
-            "state_yellow": state_yellow,
-            "state_red": state_red,
-            "alarms_critical": alarm_counts.get("Critical", 0),
-            "alarms_major": alarm_counts.get("Major", 0),
-            "alarms_medium": alarm_counts.get("Medium", 0),
-            "alarms_minor": alarm_counts.get("Minor", 0),
-            "total_bfd_sessions": total_bfd,
-            "unreachable_devices": unreachable_devices,
+            "partial": report.partial,
+            "incomplete_sources": report.incomplete_sources,
+            "controllers": len(report.devices) - len(edges),
+            "vmanage_count": roles["vmanage"],
+            "vsmart_count": roles["vsmart"],
+            "vbond_count": roles["vbond"],
+            "wan_edges": len(edges),
+            "wan_edges_reachable": sum(d.reachable for d in edges),
+            "wan_edges_unreachable": sum(not d.reachable for d in edges),
+            "state_green": states["green"],
+            "state_yellow": states["yellow"],
+            "state_red": states["red"],
+            "alarm_counts": counts,
+            **{
+                f"alarms_{severity.lower()}": counts.get(severity, 0) if known else None
+                for severity in ("Critical", "Major", "Medium", "Minor")
+            },
+            "total_bfd_sessions": report.total_edge_bfd,
+            "unreachable_devices": [
+                {"hostname": d.hostname, "system_ip": d.system_ip, "site_id": d.site_id}
+                for d in report.devices if not d.reachable
+            ],
         }
 
         if response_format == "json":

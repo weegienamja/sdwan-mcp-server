@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import hashlib
 import math
+import re
 import sqlite3
 import threading
 from collections import defaultdict
@@ -19,6 +20,12 @@ from cryptography.fernet import InvalidToken
 from pydantic import BaseModel, ConfigDict, Field
 
 from cisco_vmanage_mcp.services.connected_context import TopologyGraph
+from cisco_vmanage_mcp.services.evidence import (
+    DEVICE_UUID_PATTERN,
+    complete_rows,
+    rows_from,
+    severity_available,
+)
 from cisco_vmanage_mcp.services.persistence import (
     canonical_json_bytes,
     load_or_create_fernet,
@@ -29,7 +36,8 @@ from cisco_vmanage_mcp.services.persistence import (
 SNAPSHOT_SCHEMA_VERSION = 1
 DEFAULT_RETENTION_DAYS = 30
 DEFAULT_MAX_SNAPSHOTS = 720
-APP_ROUTE_SOURCE = "GET /dataservice/device/app-route/statistics"
+APP_ROUTE_ENDPOINT = "/dataservice/device/app-route/statistics"
+APP_ROUTE_SOURCE = f"GET {APP_ROUTE_ENDPOINT}"
 
 HealthStatus = Literal["healthy", "degraded", "critical", "unknown"]
 DeviceKind = Literal["edge", "controller"]
@@ -76,6 +84,39 @@ class DeviceSnapshot(BaseModel):
     kind: DeviceKind
     reachable: bool | None
     health: HealthStatus
+    device_uuid: str | None = None
+    version: str | None = None
+    template_id: str | None = None
+    group_id: str | None = None
+    profile_ids: tuple[str, ...] = ()
+
+
+class SessionState(BaseModel):
+    """Per-edge evidence. None means unavailable, never zero by default."""
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    observed_at: datetime
+    bfd_up: int | None
+    bfd_down: int | None
+    control_up: int | None
+    control_down: int | None
+    colors: tuple[str, ...]
+    bulk_sessions: bool = False
+    path_observed_at: datetime | None = None
+    issues: tuple[str, ...] = ()
+
+
+class RecordedEvent(BaseModel):
+    model_config = ConfigDict(extra="forbid", frozen=True)
+
+    observed_at: datetime
+    kind: Literal["alarm", "event", "audit"]
+    site_id: str | None = None
+    system_ip: str | None = None
+    name: str
+    severity: str
+    reference: str
+    active: bool | None = None
 
 
 class SlaSample(BaseModel):
@@ -118,6 +159,12 @@ class FabricSnapshot(BaseModel):
     sla_samples: tuple[SlaSample, ...] = ()
     source_freshness: dict[str, datetime] = Field(default_factory=dict)
     incomplete_sources: tuple[str, ...] = ()
+    fabric: str | None = None
+    scope_key: str | None = None
+    sessions: dict[str, SessionState] = Field(default_factory=dict)
+    records: tuple[RecordedEvent, ...] = ()
+    coverage: dict[str, int] = Field(default_factory=dict)
+    active_policies: tuple[str, ...] | None = None
 
 
 class DeviceChange(BaseModel):
@@ -403,7 +450,7 @@ def _number(value: Any, *, minimum: float = 0, maximum: float | None = None) -> 
         return None
     try:
         number = float(value)
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return None
     if not math.isfinite(number) or number < minimum:
         return None
@@ -419,6 +466,77 @@ def _first_value(row: Mapping[str, Any], *names: str) -> Any:
     return None
 
 
+def app_route_sample(
+    row: Mapping[str, Any],
+    system_ip: str,
+    *,
+    site_id: str = "unknown",
+) -> SlaSample:
+    """Normalize one path observation. Packet delivery and uptime are different metrics."""
+    source = f"{APP_ROUTE_SOURCE}?deviceId={system_ip}"
+    local_color = str(_first_value(row, "local-color", "local_color") or "unknown")
+    remote_color = str(_first_value(row, "remote-color", "remote_color", "color") or "unknown")
+    state = str(_first_value(row, "state", "status") or "unknown").lower()
+    loss_percent = _number(
+        _first_value(row, "loss-percent", "loss_percentage", "mean-loss", "loss"),
+        maximum=100,
+    )
+    availability = 100.0 if state in {"up", "active"} else 0.0 if state == "down" else None
+    return SlaSample(
+        system_ip=system_ip,
+        peer_system_ip=str(
+            _first_value(
+                row,
+                "remote-system-ip",
+                "remote_system_ip",
+                "peer-system-ip",
+                "system-ip",
+                "system_ip",
+            )
+            or "unknown"
+        ),
+        site_id=site_id,
+        fault_domain=classify_fault_domain(local_color, remote_color),
+        local_color=local_color,
+        remote_color=remote_color,
+        state=state,
+        latency_ms=_number(
+            _first_value(
+                row,
+                "average-latency",
+                "mean-latency",
+                "latency",
+                "latency-ms",
+                "latency_ms",
+            )
+        ),
+        jitter_ms=_number(
+            _first_value(
+                row,
+                "average-jitter",
+                "mean-jitter",
+                "jitter",
+                "jitter-ms",
+                "jitter_ms",
+            )
+        ),
+        loss_percent=loss_percent,
+        availability_percent=availability,
+        source=source,
+    )
+
+
+async def read_app_routes(
+    client: SnapshotClient, system_ip: str,
+) -> tuple[list[dict[str, Any]], bool]:
+    """Keep the rest of a diagnosis usable if this optional Manager read fails."""
+    try:
+        payload = await client.get(APP_ROUTE_ENDPOINT, params={"deviceId": system_ip})
+    except Exception:
+        return [], False
+    return rows_from(payload), complete_rows(payload)
+
+
 async def collect_sla_samples(
     client: SnapshotClient,
     topology: TopologyGraph,
@@ -427,8 +545,8 @@ async def collect_sla_samples(
     concurrency: int = 8,
 ) -> tuple[tuple[SlaSample, ...], bool, tuple[str, ...]]:
     """Collect bounded tunnel measurements and immediately normalize them."""
-    if not 1 <= detail_limit <= 500:
-        raise ValueError("detail_limit must be between 1 and 500")
+    if not 1 <= detail_limit <= 20000:
+        raise ValueError("detail_limit must be between 1 and 20000")
     if not 1 <= concurrency <= 32:
         raise ValueError("concurrency must be between 1 and 32")
     edge_nodes = [
@@ -437,21 +555,10 @@ async def collect_sla_samples(
     selected_nodes = edge_nodes[:detail_limit]
     semaphore = asyncio.Semaphore(concurrency)
 
-    async def fetch_tunnels(
-        system_ip: str,
-    ) -> tuple[str, list[Mapping[str, Any]], bool]:
-        try:
-            async with semaphore:
-                payload = await client.get(
-                    "/dataservice/device/app-route/statistics",
-                    params={"deviceId": system_ip},
-                )
-        except Exception:
-            return system_ip, [], False
-        if not isinstance(payload, Mapping) or not isinstance(payload.get("data"), list):
-            return system_ip, [], False
-        rows = [row for row in payload["data"] if isinstance(row, Mapping)]
-        return system_ip, rows, True
+    async def fetch_tunnels(system_ip: str) -> tuple[str, list[dict[str, Any]], bool]:
+        async with semaphore:
+            rows, complete = await read_app_routes(client, system_ip)
+        return system_ip, rows, complete
 
     results = await asyncio.gather(
         *(fetch_tunnels(node.system_ip) for node in selected_nodes if node.system_ip)
@@ -469,68 +576,29 @@ async def collect_sla_samples(
         sources.append(source)
         failed = failed or not success
         for row in rows:
-            local_color = str(
-                _first_value(row, "local-color", "local_color") or "unknown"
-            )
-            remote_color = str(
-                _first_value(row, "remote-color", "remote_color", "color") or "unknown"
-            )
-            state = str(_first_value(row, "state", "status") or "unknown").lower()
-            loss_percent = _number(
-                _first_value(row, "loss", "mean-loss", "loss-percent", "loss_percentage"),
-                maximum=100,
-            )
-            availability = (
-                100.0
-                if state in {"up", "active"}
-                else 0.0
-                if state == "down"
-                else round(100 - loss_percent, 3)
-                if loss_percent is not None
-                else None
-            )
-            samples.append(
-                SlaSample(
-                    system_ip=system_ip,
-                    peer_system_ip=str(
-                        _first_value(row, "system-ip", "system_ip", "peer-system-ip")
-                        or "unknown"
-                    ),
-                    site_id=site_by_system_ip.get(system_ip, "unknown"),
-                    fault_domain=classify_fault_domain(local_color, remote_color),
-                    local_color=local_color,
-                    remote_color=remote_color,
-                    state=state,
-                    latency_ms=_number(
-                        _first_value(
-                            row,
-                            "average-latency",
-                            "mean-latency",
-                            "latency",
-                            "latency-ms",
-                            "latency_ms",
-                        )
-                    ),
-                    jitter_ms=_number(
-                        _first_value(
-                            row,
-                            "average-jitter",
-                            "mean-jitter",
-                            "jitter",
-                            "jitter-ms",
-                            "jitter_ms",
-                        )
-                    ),
-                    loss_percent=loss_percent,
-                    availability_percent=availability,
-                    source=source,
-                )
-            )
+            samples.append(app_route_sample(
+                row, system_ip, site_id=site_by_system_ip.get(system_ip, "unknown"),
+            ))
     return (
         tuple(samples),
         failed or len(edge_nodes) > detail_limit,
         tuple(sources),
     )
+
+
+async def read_configuration_digest(
+    client: ConfigurationSnapshotClient, device_uuid: str
+) -> str | None:
+    """Validate the inventory ID and reject empty or login-page responses before hashing."""
+    if not re.fullmatch(DEVICE_UUID_PATTERN,device_uuid):
+        return None
+    try:
+        raw = await client.get_raw(f"/dataservice/template/config/running/{device_uuid}")
+    except Exception:
+        return None
+    if not raw.strip() or raw.lstrip().startswith("<"):
+        return None
+    return configuration_digest(raw)
 
 
 async def collect_configuration_hashes(
@@ -541,8 +609,8 @@ async def collect_configuration_hashes(
     concurrency: int = 4,
 ) -> tuple[dict[str, str], bool, tuple[str, ...]]:
     """Hash bounded edge configurations in memory without retaining raw text."""
-    if not 1 <= detail_limit <= 100:
-        raise ValueError("detail_limit must be between 1 and 100")
+    if not 1 <= detail_limit <= 20000:
+        raise ValueError("detail_limit must be between 1 and 20000")
     if not 1 <= concurrency <= 16:
         raise ValueError("concurrency must be between 1 and 16")
     edge_nodes = [node for node in topology.nodes if node.kind == "edge"]
@@ -557,12 +625,9 @@ async def collect_configuration_hashes(
     async def fetch_digest(system_ip: str, device_uuid: str) -> tuple[str, str, str | None]:
         endpoint = f"/dataservice/template/config/running/{device_uuid}"
         source = f"GET {endpoint}"
-        try:
-            async with semaphore:
-                configuration = await client.get_raw(endpoint)
-        except Exception:
-            return system_ip, source, None
-        return system_ip, source, configuration_digest(configuration)
+        async with semaphore:
+            digest = await read_configuration_digest(client, device_uuid)
+        return system_ip, source, digest
 
     results = await asyncio.gather(
         *(
@@ -653,6 +718,7 @@ def build_fabric_snapshot(
             DeviceSnapshot(
                 system_ip=node.system_ip or "unknown",
                 hostname=node.label,
+                device_uuid=node.device_uuid,
                 site_id=node.site_id or "unknown",
                 kind=device_kind,
                 reachable=node.reachable,
@@ -660,12 +726,17 @@ def build_fabric_snapshot(
             )
         )
     devices = tuple(snapshot_devices)
-    raw_alarm_counts = overview.get("alarms", {})
+    raw_alarm_counts = overview.get("alarms")
+    if not isinstance(raw_alarm_counts, Mapping):
+        incomplete_sources.add("GET /dataservice/alarms/count")
+        raw_alarm_counts = {}
     alarm_counts = {
         str(severity): int(count)
         for severity, count in raw_alarm_counts.items()
-        if isinstance(raw_alarm_counts, Mapping) and isinstance(count, (int, float))
+        if isinstance(count, int) and not isinstance(count, bool) and count >= 0
     }
+    if len(alarm_counts) != len(raw_alarm_counts) or not severity_available(alarm_counts):
+        incomplete_sources.add("GET /dataservice/alarms/count")
     health = str(overview.get("health", "unknown"))
     if health not in _HEALTH_WEIGHT:
         health = "unknown"
@@ -674,7 +745,8 @@ def build_fabric_snapshot(
         captured_at=captured,
         health=normalized_health,
         partial=(
-            bool(overview.get("partial"))
+            bool(incomplete_sources)
+            or bool(overview.get("partial"))
             or topology.partial
             or sla_partial
             or configuration_partial
@@ -739,19 +811,29 @@ def compare_snapshots(before: FabricSnapshot, after: FabricSnapshot) -> Snapshot
     }
     configuration_changes = sorted(
         system_ip
-        for system_ip in before.configuration_hashes.keys() | after.configuration_hashes.keys()
+        for system_ip in before.configuration_hashes.keys() & after.configuration_hashes.keys()
         if before.configuration_hashes.get(system_ip) != after.configuration_hashes.get(system_ip)
     )
     bfd_up_delta = after.bfd_up - before.bfd_up
     bfd_down_delta = after.bfd_down - before.bfd_down
     control_up_delta = after.control_up - before.control_up
     control_down_delta = after.control_down - before.control_down
-    before_unreachable = sum(device.reachable is False for device in before.devices)
-    after_unreachable = sum(device.reachable is False for device in after.devices)
+    # A recovery at one site must not cancel a new outage elsewhere.
+    shared = before_devices.keys() & after_devices.keys()
+    new_outage = any(
+        before_devices[ip].reachable is True and after_devices[ip].reachable is False
+        for ip in shared
+    )
+    recovered = any(
+        before_devices[ip].reachable is False and after_devices[ip].reachable is True
+        for ip in shared
+    )
     regression = any(
         (
             _HEALTH_WEIGHT[after.health] > _HEALTH_WEIGHT[before.health],
-            after_unreachable > before_unreachable,
+            new_outage,
+            bool(before_devices.keys() - after_devices.keys()),
+            any(after_devices[ip].reachable is False for ip in after_devices.keys() - shared),
             after.alarm_counts.get("Critical", 0) > before.alarm_counts.get("Critical", 0),
             bfd_down_delta > 0,
             control_down_delta > 0,
@@ -760,7 +842,7 @@ def compare_snapshots(before: FabricSnapshot, after: FabricSnapshot) -> Snapshot
     improvement = any(
         (
             _HEALTH_WEIGHT[after.health] < _HEALTH_WEIGHT[before.health],
-            after_unreachable < before_unreachable,
+            recovered,
             after.alarm_counts.get("Critical", 0) < before.alarm_counts.get("Critical", 0),
             bfd_down_delta < 0,
             control_down_delta < 0,
@@ -810,7 +892,8 @@ def build_sla_trends(snapshots: Sequence[FabricSnapshot], *, days: int = 30) -> 
 
     for snapshot in retained:
         known_reachability = [
-            device.reachable for device in snapshot.devices if device.reachable is not None
+            device.reachable for device in snapshot.devices
+            if device.kind == "edge" and device.reachable is not None
         ]
         branch_availability = (
             100 * sum(known_reachability) / len(known_reachability)

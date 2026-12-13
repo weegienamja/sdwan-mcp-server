@@ -23,6 +23,8 @@ from logging.handlers import RotatingFileHandler
 from pathlib import Path
 from typing import Any, cast
 
+from cisco_vmanage_mcp.services.fabrics import audit_scope
+
 # Sensitive field names to redact from logs
 _REDACT_FIELDS = frozenset({
     "password", "j_password", "secret", "token", "api_key",
@@ -164,6 +166,8 @@ def log_api_call(
         "method": method,
         "endpoint": endpoint,
     }
+    if scope := audit_scope.get():
+        entry["fabric"], entry["operator"] = scope
     if status_code is not None:
         entry["status_code"] = status_code
     if error is not None:
@@ -219,6 +223,15 @@ def audit_tool(tool_name: str) -> Callable:
                 for key, value in bound.arguments.items()
                 if key != "ctx"
             }
+            ctx = bound.arguments.get("ctx")
+            if "fabric" in bound.arguments or "fabric" in inspect.signature(func).parameters:
+                logged_params.setdefault("fabric", "default")
+            try:
+                state = ctx.request_context.lifespan_context if ctx is not None else None
+            except (AttributeError, ValueError):
+                state = None
+            if isinstance(state, dict) and "operator" in state:
+                logged_params["operator"] = state["operator"]
             start = time.monotonic()
             success = False
             try:

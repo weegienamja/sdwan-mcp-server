@@ -39,7 +39,7 @@ def _investigation() -> Investigation:
     })
 
 
-@pytest.mark.parametrize("destination", ["servicenow", "webex", "slack"])
+@pytest.mark.parametrize("destination", ["servicenow", "webex", "slack", "teams", "tac"])
 def test_workflow_drafts_are_sanitized_immutable_and_idempotent(tmp_path, destination) -> None:
     store = WorkflowStore(tmp_path / "state")
 

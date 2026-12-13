@@ -5,12 +5,15 @@ import json
 from mcp.server.fastmcp import Context
 
 from cisco_vmanage_mcp.services.audit import audit_tool
-from cisco_vmanage_mcp.tools.parameters import ResponseFormat, SystemIP
+from cisco_vmanage_mcp.services.evidence import complete_rows
+from cisco_vmanage_mcp.services.snapshots import APP_ROUTE_SOURCE, app_route_sample, read_app_routes
+from cisco_vmanage_mcp.tools.parameters import IncludePathQuality, ResponseFormat, SystemIP
 from cisco_vmanage_mcp.utils.errors import handle_api_error
 from cisco_vmanage_mcp.utils.formatters import (
     _safe_str,
     format_bfd_table_markdown,
     format_omp_peers_markdown,
+    format_path_quality_markdown,
     format_tunnel_table_markdown,
 )
 
@@ -20,11 +23,13 @@ async def vmanage_list_tunnels(
     system_ip: SystemIP,
     ctx: Context,
     response_format: ResponseFormat = "markdown",
+    include_path_quality: IncludePathQuality = False,
 ) -> str:
     """List all IPsec tunnels for a specific WAN edge device.
 
-    Returns tunnel details including destination system IP, protocol, state,
-    jitter, latency, and loss. Critical for SD-WAN health monitoring.
+    Returns tunnel endpoints, transport colors, protocol and traffic counters.
+    Set include_path_quality for a separate list of application-route measurements
+    by peer and color. A peer may have several samples or no matching measurements.
 
     Requires the device system IP of a WAN edge (vedge). Use vmanage_list_devices
     to find reachable WAN edges with active BFD sessions.
@@ -36,13 +41,37 @@ async def vmanage_list_tunnels(
             params={"deviceId": system_ip},
         )
 
-        tunnels = data.get("data", [])
+        tunnels = data.get("data")
+        if not isinstance(tunnels, list):
+            return "Error: Missing tunnel statistics."
+        tunnels = [row for row in tunnels if isinstance(row, dict)]
+        partial = not complete_rows(data)
+        quality = None
+        if include_path_quality:
+            rows, complete = await read_app_routes(vmanage, system_ip)
+            paths = [
+                app_route_sample(row, system_ip).model_dump(include={
+                    "peer_system_ip", "local_color", "remote_color", "latency_ms",
+                    "jitter_ms", "loss_percent", "state",
+                })
+                for row in rows
+            ]
+            quality = {
+                "source": APP_ROUTE_SOURCE,
+                "partial": not paths or not complete or any(
+                    path[key] is None for path in paths
+                    for key in ("latency_ms", "jitter_ms", "loss_percent")
+                ),
+                "paths": paths,
+            }
 
         if response_format == "json":
             return json.dumps(
                 {
                     "system_ip": system_ip,
                     "count": len(tunnels),
+                    "partial": partial or bool(quality and quality["partial"]),
+                    **({"path_quality": quality} if quality else {}),
                     "tunnels": [
                         {
                             "dest_ip": _safe_str(t.get("dest-ip")),
@@ -63,7 +92,12 @@ async def vmanage_list_tunnels(
                 indent=2,
             )
         else:
-            return format_tunnel_table_markdown(tunnels, system_ip)
+            result = format_tunnel_table_markdown(tunnels, system_ip)
+            if partial:
+                result = "Partial tunnel inventory.\n" + result
+            if quality:
+                result += "\n\n" + format_path_quality_markdown(quality)
+            return result
 
     except Exception as e:
         return handle_api_error(e)

@@ -27,7 +27,7 @@ from cisco_vmanage_mcp.services.persistence import (
 WORKFLOW_SCHEMA_VERSION = 1
 DEFAULT_MAX_DRAFTS = 500
 
-WorkflowDestination = Literal["servicenow", "webex", "slack"]
+WorkflowDestination = Literal["servicenow", "webex", "slack", "teams", "tac"]
 WorkflowStatus = Literal["draft", "approved", "cancelled", "expired"]
 WorkflowAction = Literal["drafted", "approved", "cancelled", "expired"]
 
@@ -116,6 +116,17 @@ def _build_preview(
             "assignment_group": target,
             "evidence": pinned_data,
         }
+    elif destination == "tac":
+        # No chat bodies, raw device records, configuration or pin payloads in a TAC preview.
+        preview = {
+            "short_description": "SD-WAN incident evidence review",
+            "text": f"{len(investigation.pins)} evidence references for review",
+            "updated_at": investigation.updated_at.isoformat(),
+            "evidence_types": [pin["type"] for pin in pinned_data
+                               if pin["type"] in ("alarm", "event", "snapshot", "source", "device")],
+        }
+    elif destination == "teams":
+        preview = {"type": "message", "text": summary, "channel": target}
     elif destination == "webex":
         preview = {
             "room": target,

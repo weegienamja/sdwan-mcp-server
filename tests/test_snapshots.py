@@ -224,8 +224,10 @@ async def test_sla_collection_normalizes_tunnel_metrics() -> None:
     assert partial is False
     assert len(samples) == 1
     assert samples[0].fault_domain == "internet"
+    assert samples[0].peer_system_ip == "10.0.0.2"
     assert samples[0].latency_ms == 24.5
-    assert samples[0].availability_percent == 99.8
+    assert samples[0].loss_percent == 0.2
+    assert samples[0].availability_percent is None  # Packet loss is not downtime.
     assert sources == ("GET /dataservice/device/app-route/statistics?deviceId=10.0.0.1",)
 
 
@@ -345,3 +347,26 @@ def test_snapshot_freshness_uses_operator_threshold() -> None:
         "GET /dataservice/device": "current",
     }
     assert report.delayed_count == 1
+
+
+def test_site_recovery_cannot_hide_another_sites_outage_or_disappearance():
+    before = _snapshot("before", NOW)
+    up = before.devices[0]
+    down = up.model_copy(update={"system_ip": "10.0.0.2", "site_id": "200", "reachable": False})
+    baseline = before.model_copy(update={"devices": (up, down), "health": "critical"})
+    swapped = baseline.model_copy(update={"devices": (
+        up.model_copy(update={"reachable": False}),
+        down.model_copy(update={"reachable": True}),
+    )})
+    assert compare_snapshots(baseline, swapped).verdict == "mixed"
+    missing = baseline.model_copy(update={"devices": (up,)})
+    assert compare_snapshots(baseline, missing).verdict == "regressed"
+
+
+def test_branch_availability_excludes_controllers():
+    snapshot = _snapshot("branch", NOW, reachable=False)
+    controller = snapshot.devices[0].model_copy(update={"kind": "controller", "reachable": True})
+    snapshot = snapshot.model_copy(update={"devices": (*snapshot.devices, controller)})
+    branch = build_sla_trends([snapshot]).series[0]
+    assert branch.fault_domain == "branch"
+    assert branch.points[0].availability_percent == 0

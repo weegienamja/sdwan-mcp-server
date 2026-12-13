@@ -207,3 +207,21 @@ async def test_action_collection_bounds_event_history() -> None:
     assert query["query"]["rules"][0]["operator"] == "last_n_hours"
     assert query["query"]["rules"][0]["value"] == ["24"]
     assert sum(item.event_count for item in inbox.items) == 1
+
+
+@pytest.mark.asyncio
+async def test_paginated_inventory_and_cleared_alarm_are_not_complete_active_evidence():
+    fixture = _fixture()
+
+    class PageClient:
+        async def get(self, endpoint, params=None):
+            if endpoint == "/dataservice/device":
+                return {"data": fixture["devices"], "pageInfo": {"hasMoreData": True}}
+            if endpoint == "/dataservice/alarms":
+                return {"data": [{**fixture["alarms"][0], "cleared": True}]}
+            return {"data": []}
+
+    assert (await collect_topology(PageClient())).partial
+    inbox = await collect_action_inbox(PageClient())
+    assert inbox.partial
+    assert not inbox.items

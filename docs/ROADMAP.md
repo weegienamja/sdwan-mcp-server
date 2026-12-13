@@ -2,6 +2,8 @@
 
 This roadmap begins from the audited read-only MCP server and the v1.2 browser Operations Canvas. Dates are planning targets, not external Cisco delivery commitments.
 
+The [December enterprise comparison](research/2026-12-enterprise-comparison.md) describes the baseline and pilot acceptance criteria. The [enterprise MCP guide](ENTERPRISE_MCP.md) covers the implementation of all five priorities in this checkout. The recorder, scoped MCP workflows, application path evidence, target verification and audience previews have offline coverage. Customer staging, release-specific mappings and operator trials remain open. The MCP exposes no delivery or network change operation.
+
 ## Product principles
 
 1. Begin with the operator's question, not a product or API selector.

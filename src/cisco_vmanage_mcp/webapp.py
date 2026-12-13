@@ -28,6 +28,7 @@ from starlette.types import Receive, Scope, Send
 
 from cisco_vmanage_mcp import __version__
 from cisco_vmanage_mcp.client import VManageClient
+from cisco_vmanage_mcp.server import REGISTERED_TOOLS
 from cisco_vmanage_mcp.services.browser_ai import (
     BrowserExplainer,
     build_browser_explainer,
@@ -57,6 +58,12 @@ from cisco_vmanage_mcp.services.deployment import (
     bind_state_directory,
     is_loopback_host,
 )
+from cisco_vmanage_mcp.services.evidence import (
+    active_alarm_rows,
+    complete_rows,
+    rows_from,
+    severity_available,
+)
 from cisco_vmanage_mcp.services.governance import (
     AuthorizationError,
     ConflictError,
@@ -68,6 +75,7 @@ from cisco_vmanage_mcp.services.governance import (
     build_role_view,
     default_read_only_agents,
 )
+from cisco_vmanage_mcp.services.health_check import DataSource
 from cisco_vmanage_mcp.services.identity import IdentityVerifier, OidcIdentityVerifier
 from cisco_vmanage_mcp.services.investigations import (
     Investigation,
@@ -76,6 +84,7 @@ from cisco_vmanage_mcp.services.investigations import (
 )
 from cisco_vmanage_mcp.services.observability import export_snapshot_metrics
 from cisco_vmanage_mcp.services.qualification import qualify_environment
+from cisco_vmanage_mcp.services.readiness import change_readiness
 from cisco_vmanage_mcp.services.setup import (
     LocalSetupService,
     SetupError,
@@ -107,7 +116,7 @@ from cisco_vmanage_mcp.utils.errors import handle_api_error
 
 ASSET_DIR = Path(__file__).with_name("web_assets")
 SYSTEM_IP_PATTERN = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
-TOOL_COUNT = 21
+TOOL_COUNT = len(REGISTERED_TOOLS)
 MAX_MESSAGE_LENGTH = 2_000
 MAX_REQUEST_BODY_BYTES = 1_048_576
 StoreT = TypeVar("StoreT")
@@ -263,6 +272,7 @@ def _overview_payload(report: CorrelationReport) -> dict[str, Any]:
             "unreachable": len(unreachable),
         },
         "alarms": fabric.alarm_counts,
+        "alarm_severity_available": severity_available(fabric.alarm_counts),
         "impact": {
             "scope": report.impact.scope if report.impact else "unknown",
             "summary": report.impact.estimated_user_impact if report.impact else "",
@@ -288,6 +298,13 @@ class EvidenceAssistant:
 
     def __init__(self, client: BrowserClient) -> None:
         self.client = client
+        try:
+            self.detail_limit = int(os.getenv("VMANAGE_DETAIL_LIMIT", "100"))
+            self.hash_limit = int(os.getenv("VMANAGE_HASH_LIMIT", "20"))
+            if not 1 <= self.detail_limit <= 20000 or not 1 <= self.hash_limit <= 20000:
+                raise ValueError
+        except ValueError:
+            raise ValueError("Set VMANAGE_DETAIL_LIMIT and VMANAGE_HASH_LIMIT between 1 and 20000.") from None
 
     async def overview(self) -> dict[str, Any]:
         report = await correlate_fabric_state(cast(VManageClient, self.client))
@@ -295,7 +312,7 @@ class EvidenceAssistant:
 
     async def topology(self) -> dict[str, Any]:
         """Return the normalized current topology with source citations."""
-        topology = await collect_topology(self.client)
+        topology = await collect_topology(self.client, detail_limit=self.detail_limit)
         return cast(dict[str, Any], topology.model_dump(mode="json"))
 
     async def actions(self) -> dict[str, Any]:
@@ -309,15 +326,21 @@ class EvidenceAssistant:
         include_configuration_hashes: bool = False,
     ) -> FabricSnapshot:
         """Capture current normalized evidence as an immutable snapshot."""
-        overview, topology = await asyncio.gather(
-            self.overview(),
-            collect_topology(self.client),
+        report = await correlate_fabric_state(cast(VManageClient, self.client))
+        overview = _overview_payload(report)
+        inventory = next(
+            (item.data for item in report.fabric_report.fetch_results
+             if item.source == DataSource.DEVICE_LIST), None
+        )
+        topology = await collect_topology(
+            self.client, detail_limit=self.detail_limit, inventory_payload=inventory or {}
         )
         sla_result, configuration_result = await asyncio.gather(
-            collect_sla_samples(self.client, topology),
+            collect_sla_samples(self.client, topology, detail_limit=self.detail_limit),
             collect_configuration_hashes(
                 cast(ConfigurationSnapshotClient, self.client),
                 topology,
+                detail_limit=self.hash_limit,
             )
             if include_configuration_hashes
             else asyncio.sleep(0, result=({}, False, ())),
@@ -390,14 +413,15 @@ class EvidenceAssistant:
 
     async def _devices(self, *, unreachable_only: bool, site: str | None = None) -> dict[str, Any]:
         payload = await self.client.get("/dataservice/device")
-        devices = payload.get("data", [])
+        devices = rows_from(payload)
+        complete = complete_rows(payload) and bool(devices)
         if site is not None:
             devices = [device for device in devices if str(device.get("site-id")) == site]
         if unreachable_only:
             devices = [
                 device
                 for device in devices
-                if device.get("reachability", "").lower() == "unreachable"
+                if str(device.get("reachability")).lower() == "unreachable"
             ]
         normalized = [
             {
@@ -415,24 +439,30 @@ class EvidenceAssistant:
         location = f" at site {site}" if site is not None else ""
         return {
             "kind": "devices",
-            "status": "critical" if unreachable_only and normalized else "healthy",
+            "status": "critical" if unreachable_only and normalized else "healthy" if complete else "unknown",
             "answer": f"I found {len(normalized)} {qualifier}device{'s' if len(normalized) != 1 else ''}{location}.",
             "data": {"count": len(normalized), "items": normalized},
-            "evidence": [{"label": "GET /dataservice/device", "state": "ok"}],
+            "evidence": [{"label": "GET /dataservice/device", "state": "ok" if complete else "partial"}],
             "suggestions": ["Assess fabric health", "Show critical alarms"],
         }
 
     async def _alarms(self, *, critical_only: bool, site: str | None = None) -> dict[str, Any]:
         payload = await self.client.get("/dataservice/alarms")
-        alarms = payload.get("data", [])
-        evidence = [{"label": "GET /dataservice/alarms", "state": "ok"}]
+        alarms = active_alarm_rows(payload)
+        evidence = [{
+            "label": "GET /dataservice/alarms",
+            "state": "ok" if complete_rows(payload) else "partial",
+        }]
         if site is not None:
             inventory = await self.client.get("/dataservice/device")
-            ips = {row["system-ip"] for row in inventory.get("data", [])
+            ips = {row["system-ip"] for row in rows_from(inventory)
                    if str(row.get("site-id")) == site and row.get("system-ip")}
             alarms = [row for row in alarms if str(row.get("site-id", row.get("site_id"))) == site
                       or row.get("system-ip", row.get("system_ip")) in ips]
-            evidence.append({"label": "GET /dataservice/device", "state": "ok"})
+            evidence.append({
+                "label": "GET /dataservice/device",
+                "state": "ok" if complete_rows(inventory) and inventory.get("data") else "partial",
+            })
         if critical_only:
             alarms = [alarm for alarm in alarms if alarm.get("severity", "").lower() == "critical"]
         normalized = [
@@ -451,9 +481,10 @@ class EvidenceAssistant:
             for index, alarm in enumerate(alarms[:50])
         ]
         critical = sum(1 for alarm in alarms if alarm.get("severity", "").lower() == "critical")
+        partial = any(source["state"] != "ok" for source in evidence)
         return {
             "kind": "alarms",
-            "status": "critical" if critical else "healthy",
+            "status": "critical" if critical else "unknown" if partial else "healthy",
             "answer": f"I found {len(alarms)} matching alarms, including {critical} critical.",
             "data": {"count": len(alarms), "items": normalized},
             "evidence": evidence,
@@ -509,21 +540,12 @@ class EvidenceAssistant:
     async def _change_readiness(self) -> dict[str, Any]:
         report = await correlate_fabric_state(cast(VManageClient, self.client))
         overview = _overview_payload(report)
-        critical_alarms = overview["alarms"].get("Critical", 0)
-        if overview["partial"] or overview["health"] in ("critical", "unknown") or critical_alarms:
-            status = "no-go"
-            answer = "Do not proceed. Critical or incomplete fabric evidence must be resolved first."
-        elif overview["health"] == "degraded":
-            status = "caution"
-            answer = "Proceed only with an approved risk exception; the fabric is degraded."
-        else:
-            status = "go"
-            answer = "Current read-only evidence indicates the fabric is healthy enough to proceed."
+        decision = change_readiness(report.fabric_report)
         return {
             "kind": "change-readiness",
-            "status": status,
-            "answer": answer,
-            "data": overview,
+            "status": decision.status,
+            "answer": decision.reason,
+            "data": {**overview, "blockers": decision.blockers, "warnings": decision.warnings},
             "evidence": overview["sources"],
             "suggestions": ["Assess fabric health", "Show critical alarms"],
         }
@@ -954,7 +976,10 @@ def create_web_app(
             "health": snapshot.health,
             "partial": snapshot.partial,
             "device_count": len(snapshot.devices),
-            "critical_alarms": snapshot.alarm_counts.get("Critical", 0),
+            "critical_alarms": (
+                snapshot.alarm_counts.get("Critical", 0)
+                if severity_available(snapshot.alarm_counts) else None
+            ),
             "bfd_down": snapshot.bfd_down,
             "control_down": snapshot.control_down,
             "delayed_source_count": freshness.delayed_count,
@@ -1587,7 +1612,7 @@ def create_web_app(
         destination = body.get("destination")
         if not isinstance(investigation_id, str) or not investigation_id:
             return JSONResponse({"error": "investigation_id is required"}, status_code=400)
-        if destination not in {"servicenow", "webex", "slack"}:
+        if destination not in {"servicenow", "webex", "slack", "teams", "tac"}:
             return JSONResponse({"error": "destination is invalid"}, status_code=400)
         target = body.get("target")
         actor_id = (

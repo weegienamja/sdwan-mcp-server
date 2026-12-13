@@ -19,8 +19,10 @@ from mcp.server.fastmcp import Context
 from cisco_vmanage_mcp.services.audit import audit_tool
 from cisco_vmanage_mcp.services.correlation import correlate_fabric_state, diagnose_device
 from cisco_vmanage_mcp.services.health_check import (
+    DataSource,
     assess_fabric_health,
 )
+from cisco_vmanage_mcp.services.readiness import change_readiness
 from cisco_vmanage_mcp.tools.parameters import IncidentAudience, ResponseFormat, SystemIP
 from cisco_vmanage_mcp.utils.errors import handle_api_error
 
@@ -140,6 +142,8 @@ async def vmanage_diagnose_device(
         correlation, device_health = await diagnose_device(vmanage, system_ip)
 
         if device_health is None:
+            if DataSource.DEVICE_LIST.value in correlation.fabric_report.incomplete_sources:
+                return "Error: Incomplete inventory. Cannot verify the requested device."
             return (
                 f"Error: No device found with system IP '{system_ip}'. "
                 f"Use vmanage_list_devices to find valid system IPs."
@@ -169,6 +173,8 @@ async def vmanage_diagnose_device(
                             for s in device_health.signals
                         ],
                     },
+                    "partial": correlation.fabric_report.partial,
+                    "incomplete_sources": correlation.fabric_report.incomplete_sources,
                     "fabric_context": {
                         "overall_health": correlation.fabric_report.overall_health.value,
                         "total_devices": len(correlation.fabric_report.devices),
@@ -221,54 +227,16 @@ async def vmanage_pre_change_validation(
         vmanage = ctx.request_context.lifespan_context["vmanage"]
         report = await assess_fabric_health(vmanage)
 
-        blockers: list[str] = []
-        warnings: list[str] = []
-
-        if report.partial:
-            blockers.append(
-                "Assessment is incomplete; required data sources could not be verified"
-            )
-        if not report.devices:
-            blockers.append("No devices were returned by vManage")
-
-        # Check controllers
+        decision = change_readiness(report)
+        blockers, warnings = decision.blockers, decision.warnings
+        recommendation = {"no-go": "NO-GO", "caution": "PROCEED WITH CAUTION", "go": "GO"}[
+            decision.status
+        ]
+        reason = decision.reason
         controllers = [d for d in report.devices if d.device_type != "vedge"]
-        unreachable_controllers = [d for d in controllers if not d.reachable]
-        if unreachable_controllers:
-            blockers.append(
-                f"Controller(s) unreachable: "
-                f"{', '.join(d.hostname for d in unreachable_controllers)}"
-            )
-
-        # Check critical alarms
-        critical = report.alarm_counts.get("Critical", 0)
-        if critical > 0:
-            blockers.append(f"{critical} critical alarm(s) active")
-
-        # Check WAN edges
         wan_edges = [d for d in report.devices if d.device_type == "vedge"]
-        unreachable_edges = [d for d in wan_edges if not d.reachable]
-        if unreachable_edges:
-            warnings.append(
-                f"{len(unreachable_edges)} WAN edge(s) unreachable: "
-                f"{', '.join(d.hostname for d in unreachable_edges)}"
-            )
-
-        # Check major alarms
-        major = report.alarm_counts.get("Major", 0)
-        if major > 0:
-            warnings.append(f"{major} major alarm(s) active")
-
-        # Determine recommendation
-        if blockers:
-            recommendation = "NO-GO"
-            reason = "Critical issues must be resolved before making changes."
-        elif warnings:
-            recommendation = "PROCEED WITH CAUTION"
-            reason = "Non-critical issues detected. Changes may be safe but require awareness."
-        else:
-            recommendation = "GO"
-            reason = "Fabric is healthy. Safe to proceed with changes."
+        controllers_up = sum(d.reachable for d in controllers)
+        edges_up = sum(d.reachable for d in wan_edges)
 
         if response_format == "json":
             return json.dumps(
@@ -280,9 +248,9 @@ async def vmanage_pre_change_validation(
                     "fabric_health": report.overall_health.value,
                     "partial": report.partial,
                     "incomplete_sources": report.incomplete_sources,
-                    "controllers_reachable": len(controllers) - len(unreachable_controllers),
+                    "controllers_reachable": controllers_up,
                     "controllers_total": len(controllers),
-                    "wan_edges_reachable": len(wan_edges) - len(unreachable_edges),
+                    "wan_edges_reachable": edges_up,
                     "wan_edges_total": len(wan_edges),
                     "alarm_counts": report.alarm_counts,
                     "data_sources": [
@@ -299,7 +267,7 @@ async def vmanage_pre_change_validation(
         if report.partial:
             lines.append(
                 f"**Warning:** Assessment is partial. Data from "
-                f"{', '.join(report.incomplete_sources)} could not be retrieved."
+                f"{', '.join(report.incomplete_sources)} could not be fully verified."
             )
             lines.append("")
 
@@ -320,8 +288,8 @@ async def vmanage_pre_change_validation(
 
         lines.extend([
             "### Fabric Status",
-            f"- Controllers: {len(controllers) - len(unreachable_controllers)}/{len(controllers)} reachable",
-            f"- WAN Edges: {len(wan_edges) - len(unreachable_edges)}/{len(wan_edges)} reachable",
+            f"- Controllers: {controllers_up}/{len(controllers)} reachable",
+            f"- WAN Edges: {edges_up}/{len(wan_edges)} reachable",
         ])
         for sev in ["Critical", "Major", "Medium", "Minor"]:
             count = report.alarm_counts.get(sev, 0)
@@ -380,7 +348,7 @@ async def vmanage_incident_summary(
             else:
                 lines.append(
                     f"The SD-WAN fabric has **{fab.overall_health.value}** status. "
-                    f"{len(unreachable)} of {total_devices} devices are affected."
+                    f"{len(unreachable)} of {total_devices} devices are unreachable."
                 )
 
             if report.impact and report.impact.scope != "none":
@@ -401,7 +369,7 @@ async def vmanage_incident_summary(
                 )
 
         else:
-            # Detailed engineer summary
+            total_bfd = fab.total_edge_bfd
             lines = [
                 "## SD-WAN Incident Report (Engineer)",
                 "",
@@ -411,7 +379,7 @@ async def vmanage_incident_summary(
                 "### Device Inventory",
                 f"- Controllers: {len(controllers)} ({sum(1 for c in controllers if c.reachable)} reachable)",
                 f"- WAN Edges: {len(wan_edges)} ({sum(1 for w in wan_edges if w.reachable)} reachable)",
-                f"- Total BFD: {sum(d.bfd_sessions for d in wan_edges)}",
+                f"- Total BFD: {total_bfd if total_bfd is not None else 'unknown'}",
                 "",
             ]
 
@@ -426,8 +394,7 @@ async def vmanage_incident_summary(
 
             if fab.alarm_counts:
                 lines.append("### Alarms")
-                for sev in ["Critical", "Major", "Medium", "Minor"]:
-                    count = fab.alarm_counts.get(sev, 0)
+                for sev, count in fab.alarm_counts.items():
                     if count > 0:
                         lines.append(f"- {sev}: {count}")
                 lines.append("")

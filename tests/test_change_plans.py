@@ -199,3 +199,66 @@ def test_execution_is_structurally_disabled(tmp_path) -> None:
     assert not hasattr(store, "apply")
     with pytest.raises(ExecutionDisabledError):
         store.assert_execution_enabled(plan.id)
+
+
+@pytest.mark.parametrize("invalid", ["same", "older", "preapproval", "future", "partial", "empty", "unknown"])
+def test_change_verification_requires_distinct_complete_evidence(tmp_path, invalid):
+    store = ChangePlanStore(tmp_path)
+    actor = _actor()
+    before = _snapshot("before", NOW - timedelta(minutes=5))
+    after = _snapshot("after", NOW + timedelta(minutes=1))
+    plan = store.create(
+        actor=actor, operation="activate-central-policy", intent="Review proposed change",
+        target_id="policy-1", targets=("fabric",), canary_targets=(),
+        pre_snapshot_id=before.id, now=NOW,
+    )
+    store.approve(plan.id, actor=actor, expected_hash=plan.plan_hash, now=NOW)
+    rejected = {
+        "same": before,
+        "older": _snapshot("older", NOW - timedelta(minutes=6)),
+        "preapproval": _snapshot("early", NOW - timedelta(minutes=1)),
+        "future": _snapshot("future", NOW + timedelta(minutes=3)),
+        "partial": after.model_copy(update={"partial": True}),
+        "empty": after.model_copy(update={"devices": ()}),
+        "unknown": after.model_copy(update={"health": "unknown"}),
+    }[invalid]
+    now = NOW + timedelta(minutes=2)
+    with pytest.raises(ValueError, match="snapshot"):
+        store.verify(plan.id, actor=actor, before=before, after=rejected, now=now)
+    valid = store.verify(plan.id, actor=actor, before=before, after=after, now=now)
+    assert valid.status == "verification-passed"
+
+
+def test_approval_is_capped_at_expiry_and_cannot_resurrect_terminal_plans(tmp_path):
+    store = ChangePlanStore(tmp_path)
+    actor = _actor()
+    plan = store.create(
+        actor=actor, operation="activate-central-policy", intent="Check deadline",
+        target_id="policy-1", targets=("fabric",), canary_targets=(),
+        pre_snapshot_id="before", now=NOW, ttl_minutes=5,
+    )
+    approved = store.approve(plan.id, actor=actor, expected_hash=plan.plan_hash, now=NOW)
+    assert approved.approval and approved.approval.expires_at == plan.expires_at
+    store.cancel(plan.id, actor=actor)
+    with pytest.raises(ValueError, match="cancelled"):
+        store.approve(plan.id, actor=actor, expected_hash=plan.plan_hash, now=plan.expires_at)
+    saved = store.get(plan.id, actor=actor)
+    assert saved and saved.status == "cancelled"
+
+
+def test_stale_review_cannot_overwrite_cancellation(tmp_path, monkeypatch):
+    reviewer = ChangePlanStore(tmp_path)
+    owner = ChangePlanStore(tmp_path)
+    actor = _actor()
+    plan = reviewer.create(
+        actor=actor, operation="activate-central-policy", intent="Concurrent review",
+        target_id="policy-1", targets=("fabric",), canary_targets=(),
+        pre_snapshot_id="before", now=NOW,
+    )
+    stale = reviewer.get(plan.id, actor=actor)
+    owner.cancel(plan.id, actor=actor)
+    monkeypatch.setattr(reviewer, "get", lambda *args, **kwargs: stale)
+    with pytest.raises(ValueError, match="changed during review"):
+        reviewer.approve(plan.id, actor=actor, expected_hash=plan.plan_hash, now=NOW)
+    saved = owner.get(plan.id, actor=actor)
+    assert saved and saved.status == "cancelled"

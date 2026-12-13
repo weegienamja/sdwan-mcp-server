@@ -142,7 +142,7 @@ def format_alarm_markdown(alarms: list, total: int) -> str:
         tag = severity_emoji.get(severity, "[???]")
         lines.append(
             f"- {tag} **{severity}** | {a.get('type', 'N/A')} | "
-            f"{a.get('host-name', 'N/A')} ({a.get('system-ip', 'N/A')}) | "
+            f"{a.get('host-name', a.get('host_name', 'N/A'))} ({a.get('system-ip', a.get('system_ip', 'N/A'))}) | "
             f"{a.get('active-time', 'N/A')}"
         )
 
@@ -173,6 +173,22 @@ def format_events_markdown(events: list, total: int) -> str:
             f"{_safe_str(e.get('entry_time', e.get('receive_time', 'N/A')))}"
         )
 
+    return "\n".join(lines)
+
+
+def format_path_quality_markdown(quality: dict) -> str:
+    lines = [f"**Application-route measurements** ({quality['source']})"]
+    if quality["partial"]:
+        lines.append("Partial evidence. Missing measurements are unknown.")
+    if quality["paths"]:
+        lines.extend([
+            "",
+            "| Peer | Local color | Remote color | Latency (ms) | Jitter (ms) | Loss (%) |",
+            "|---|---|---|---|---|---|",
+        ])
+        keys = ("peer_system_ip", "local_color", "remote_color", "latency_ms", "jitter_ms", "loss_percent")
+        for path in quality["paths"]:
+            lines.append("| " + " | ".join(_safe_str(path[key]) for key in keys) + " |")
     return "\n".join(lines)
 
 
@@ -358,15 +374,19 @@ def format_fabric_summary_markdown(summary: dict) -> str:
         f"- Device States: {summary.get('state_green', 0)} green, {summary.get('state_yellow', 0)} yellow, {summary.get('state_red', 0)} red",
         "",
         "## Alarms",
-        f"- Critical: {summary.get('alarms_critical', 0)}",
-        f"- Major: {summary.get('alarms_major', 0)}",
-        f"- Medium: {summary.get('alarms_medium', 0)}",
-        f"- Minor: {summary.get('alarms_minor', 0)}",
-        "",
-        "## Connectivity",
-        f"- Total BFD Sessions: {summary.get('total_bfd_sessions', 0)}",
     ]
+    if summary.get("alarms_critical") is None:
+        lines.append("- Severity breakdown unavailable")
+        active = summary.get("alarm_counts", {}).get("Total Active", "unknown")
+        lines.append(f"- Total active: {active}")
+    else:
+        for severity in ("Critical", "Major", "Medium", "Minor"):
+            lines.append(f"- {severity}: {summary.get('alarms_' + severity.lower(), 0)}")
 
+    total = _safe_str(summary.get("total_bfd_sessions"), "unknown")
+    lines.extend(["", "## Connectivity", f"- Total BFD Sessions: {total}"])
+    if summary.get("partial"):
+        lines.insert(1, "Partial evidence: " + ", ".join(summary["incomplete_sources"]))
     unreachable = summary.get("unreachable_devices", [])
     if unreachable:
         lines.append("")

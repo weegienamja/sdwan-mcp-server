@@ -17,9 +17,12 @@ from dataclasses import dataclass, field
 
 from cisco_vmanage_mcp.client import VManageClient
 from cisco_vmanage_mcp.services.health_check import (
+    DataSource,
     DeviceHealth,
     FabricHealthReport,
     assess_fabric_health,
+    enrich_device,
+    fetch_device_details,
 )
 
 
@@ -128,16 +131,16 @@ def _analyze_failure_scope(
             ),
         )
 
-    # Single site with all devices down
-    fully_down_sites = [s for s in sites.values() if s.all_unreachable and s.device_count > 0]
-    if fully_down_sites and len(unreachable_sites) == 1:
-        site = fully_down_sites[0]
+    fully_down_sites = [s for s in sites.values() if s.all_unreachable and s.device_count]
+    if fully_down_sites:
         return ImpactAssessment(
             scope="site",
-            affected_sites=[site.site_id],
-            affected_devices=[d.hostname for d in site.devices],
+            affected_sites=unreachable_sites,
+            affected_devices=[d.hostname for d in unreachable],
             estimated_user_impact=(
-                f"All {site.device_count} visible device(s) at site {site.site_id} are unreachable."
+                f"All visible devices are unreachable at {len(fully_down_sites)} site(s): "
+                + ", ".join(site.site_id for site in fully_down_sites)
+                + "."
             ),
         )
 
@@ -148,8 +151,7 @@ def _analyze_failure_scope(
         affected_devices=[d.hostname for d in unreachable],
         estimated_user_impact=(
             f"{len(unreachable)} device(s) unreachable across {len(unreachable_sites)} site(s). "
-            f"Other WAN edges at the same site(s) maintain connectivity, "
-            f"suggesting device-specific rather than site-level failure."
+            f"At least one device at each affected site remains reachable."
         ),
     )
 
@@ -169,7 +171,6 @@ def _device_scope_causes(
                 confidence="high",
                 supporting_evidence=[
                     "Device reports 0 BFD sessions and 0 control connections",
-                    "Other devices at sites remain healthy" if len(unreachable) == 1 else "",
                 ],
                 suggested_checks=[
                     f"Check physical WAN connectivity at site {device.site_id}",
@@ -178,15 +179,19 @@ def _device_scope_causes(
                     f"Review recent config changes on {device.hostname}",
                 ],
             ))
-    wan_edges_with_bfd = [device for device in devices if device.device_type == "vedge" and device.reachable]
+    affected_sites = {device.site_id for device in unreachable}
+    wan_edges_with_bfd = [
+        device for device in devices
+        if device.device_type == "vedge" and device.reachable
+        and device.site_id in affected_sites and device.bfd_sessions
+    ]
     if wan_edges_with_bfd:
         causes.append(RootCauseHypothesis(
             rank=len(causes) + 1,
-            hypothesis="Failure is device-specific, not transport-wide",
+            hypothesis="Possible device or circuit fault within an affected site",
             confidence="medium",
             supporting_evidence=[
-                f"{len(wan_edges_with_bfd)} other WAN edge(s) maintain full BFD mesh",
-                "If transport were down, multiple devices would be affected",
+                f"{len(wan_edges_with_bfd)} reachable WAN edge(s) at affected sites report BFD sessions",
             ],
             suggested_checks=[
                 "Compare tunnel stats between healthy and unhealthy devices",
@@ -223,12 +228,11 @@ def _fabric_scope_causes(unreachable: list[DeviceHealth]) -> list[RootCauseHypot
     if unreachable_controllers:
         return [RootCauseHypothesis(
             rank=1,
-            hypothesis="Controller failure causing fabric-wide impact",
-            confidence="high",
+            hypothesis="Controller reachability issue with possible fabric-wide impact",
+            confidence="medium",
             supporting_evidence=[
                 f"Controller(s) unreachable: "
                 f"{', '.join(device.hostname for device in unreachable_controllers)}",
-                "Controller loss prevents policy/route distribution",
             ],
             suggested_checks=[
                 "Check controller infrastructure (vManage/vSmart/vBond)",
@@ -281,7 +285,7 @@ def _build_narrative(
     if report.partial:
         lines.append(
             f"**Note:** This assessment is partial. "
-            f"Data from {', '.join(report.incomplete_sources)} could not be retrieved, "
+            f"Data from {', '.join(report.incomplete_sources)} could not be fully verified, "
             f"so conclusions dependent on those sources may be incomplete."
         )
         lines.append("")
@@ -309,8 +313,7 @@ def _build_narrative(
     if report.alarm_counts:
         lines.append("")
         lines.append("### Alarms")
-        for sev in ["Critical", "Major", "Medium", "Minor"]:
-            count = report.alarm_counts.get(sev, 0)
+        for sev, count in report.alarm_counts.items():
             if count > 0:
                 lines.append(f"- {sev}: {count}")
 
@@ -357,7 +360,16 @@ async def correlate_fabric_state(client: VManageClient) -> CorrelationReport:
 
 def _correlate(fabric_report: FabricHealthReport) -> CorrelationReport:
     site_statuses = _group_by_site(fabric_report.devices)
-    impact = _analyze_failure_scope(fabric_report.devices, site_statuses)
+    if DataSource.DEVICE_LIST.value in fabric_report.incomplete_sources:
+        down = [d for d in fabric_report.devices if not d.reachable]
+        impact = ImpactAssessment(
+            scope="unknown",
+            affected_devices=[d.hostname for d in down],
+            affected_sites=sorted({d.site_id for d in down}),
+            estimated_user_impact="Incomplete inventory. Wider impact cannot be established.",
+        )
+    else:
+        impact = _analyze_failure_scope(fabric_report.devices, site_statuses)
     root_causes = _generate_root_causes(fabric_report.devices, site_statuses, impact)
     narrative = _build_narrative(fabric_report, impact, root_causes)
     data_sources_used = [fr.source.value for fr in fabric_report.fetch_results if fr.success]
@@ -381,17 +393,14 @@ async def diagnose_device(
     context-aware diagnosis (e.g., "is this device isolated, or is
     the whole site down?").
     """
-    from cisco_vmanage_mcp.services.health_check import assess_device_health
-
-    # Fetch fabric-wide context and device-specific data concurrently
-    fabric_report, (device_health, device_fetches) = await asyncio.gather(
+    fabric_report, details = await asyncio.gather(
         assess_fabric_health(client),
-        assess_device_health(client, system_ip),
+        fetch_device_details(client, system_ip),
     )
-
-    # Merge device-specific fetch results
-    fabric_report.fetch_results.extend(device_fetches)
-
+    device_health = next((d for d in fabric_report.devices if d.system_ip == system_ip), None)
+    if device_health:
+        enrich_device(device_health, details)
+    fabric_report.record(*details)
     correlation = _correlate(fabric_report)
 
     # Add device-specific section
@@ -403,8 +412,8 @@ async def diagnose_device(
                 f"at site {device_health.site_id}"
             ),
             f"- Health: **{device_health.overall_health.value}**",
-            f"- BFD Sessions: {device_health.bfd_sessions}",
-            f"- Control Connections: {device_health.control_connections}",
+            f"- BFD Sessions: {device_health.bfd_sessions if device_health.bfd_sessions is not None else 'unknown'}",
+            f"- Control Connections: {device_health.control_connections if device_health.control_connections is not None else 'unknown'}",
         ]
 
         if device_health.signals:

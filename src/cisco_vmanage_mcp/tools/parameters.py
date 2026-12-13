@@ -1,30 +1,42 @@
 """Parameter descriptions shared by the MCP tool schemas."""
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import Field
 
+from cisco_vmanage_mcp.services.evidence import DEVICE_UUID_PATTERN
+
 ResponseFormat = Annotated[
-    str, Field(description="Use 'markdown' for a readable report or 'json' for structured output.")
+    Literal["markdown", "json"],
+    Field(description="Use 'markdown' for a readable report or 'json' for structured output."),
 ]
 SystemIP = Annotated[
-    str, Field(description="Device system IP from vmanage_list_devices, for example 192.0.2.10.")
+    str, Field(description="Device system IP from vmanage_fleet_inventory, for example 192.0.2.10.")
 ]
 EventSystemIP = Annotated[
     str | None,
     Field(description="Limit events to this device system IP. Omit to include all devices."),
 ]
 PageSize = Annotated[
-    int, Field(description="Maximum matching records to return on this page. Defaults to 25.")
+    int,
+    Field(
+        ge=1, le=100, description="Maximum matching records to return on this page. Defaults to 25."
+    ),
 ]
 PageOffset = Annotated[
     int,
     Field(
-        description="Number of matching records to skip. Start at 0 and advance by the page size."
+        ge=0,
+        description="Number of matching records to skip. Start at 0 and advance by the page size.",
     ),
 ]
 LookbackHours = Annotated[
-    int, Field(description="Look back this many hours from now. Use 0 to omit the time filter.")
+    int,
+    Field(
+        ge=0,
+        le=168,
+        description="Look back this many hours from now. Use 0 to omit the time filter.",
+    ),
 ]
 AlarmSeverity = Annotated[
     str | None,
@@ -59,12 +71,20 @@ TemplateDeviceType = Annotated[
 DeviceUUID = Annotated[
     str,
     Field(
+        pattern=DEVICE_UUID_PATTERN,
         description="Device UUID from the inventory record returned by vmanage_list_devices in JSON format."
     ),
 ]
 IncidentAudience = Annotated[
-    str,
+    Literal["engineer", "executive"],
     Field(
         description="Use 'executive' for impact and next steps or 'engineer' for device evidence and diagnostic detail."
+    ),
+]
+IncludePathQuality = Annotated[
+    bool,
+    Field(
+        description="Also read application-route latency, jitter and loss for this device. "
+        "Adds one Manager GET. Defaults to false."
     ),
 ]
