@@ -5,6 +5,22 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [2.6.0] - 2026-12-13
+
+### Added
+
+- Introduced 14 read-only enterprise MCP tools. Single-Manager mode exposes all 35 tools. Operator profiles expose the 14 scoped tools and can restrict results by fabric, region and site.
+- Added a separate recorder for encrypted local snapshots, fleet health and inventory, site reports, snapshot comparisons and incident timelines with explicit gaps.
+- Added preventive checks for expiring edge certificates, cluster health, controller reachability and gaps in resource data.
+- Added application path explanations, routing evidence and risk checks for loss, latency, jitter and transport availability.
+- Added change assessments that bind targets, canaries and expected outcomes to a baseline, then check a later snapshot for regressions. Approval and execution remain external.
+- Added service ownership and optional ServiceNow, CMDB, Splunk and ThousandEyes evidence. Operators can preview handovers for the NOC, management, Teams, Webex, ServiceNow, TAC and carriers. Delivery stays disabled.
+- Published an [enterprise deployment guide](docs/ENTERPRISE_MCP.md), [tool reference](docs/REFERENCE.md) and [illustrated incident walkthrough](README.md#one-incident-across-24-branches).
+
+### Fixed
+
+- Readiness checks now flag incomplete evidence and missing alarm severity. Change verification requires distinct, ordered snapshots and reports inconclusive results when evidence is insufficient.
+
 ## [2.5.2] - 2026-11-27
 
 - Documented all 50 input fields across the 21 read-only MCP tools.
