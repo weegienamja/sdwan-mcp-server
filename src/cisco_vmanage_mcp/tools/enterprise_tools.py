@@ -5,6 +5,7 @@ import inspect
 import json
 import time
 from collections import Counter
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from functools import wraps
 from typing import Annotated, Any, Literal, cast
@@ -71,10 +72,14 @@ Source = Literal[
 Feed = Literal["thousandeyes", "splunk", "servicenow", "cmdb"]
 Audience = Literal["noc", "manager", "servicenow", "teams", "webex", "tac", "carrier"]
 
+# Typed, unformatted operations. Each transport validates and audits its own calls.
+OPERATIONS: dict[str, Callable[..., Awaitable[dict]]] = {}
+
 
 def workflow(func):
     """One deterministic output contract, one audit event and no upstream exception text."""
     signature = inspect.signature(func)
+    OPERATIONS[func.__name__.removeprefix("vmanage_")] = func
 
     @wraps(func)
     async def run(*args, **kwargs):

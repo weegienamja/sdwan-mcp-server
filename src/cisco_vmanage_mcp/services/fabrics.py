@@ -29,6 +29,24 @@ class EvidenceError(ValueError):
     """Safe operator-facing errors. Never include exception details from a transport."""
 
 
+@dataclass
+class ReadBudget:
+    """Shared by the child tasks of one investigation, including pagination."""
+
+    limit: int
+    used: int = 0
+    exhausted: bool = False
+
+    def charge(self) -> None:
+        if self.used >= self.limit:
+            self.exhausted = True
+            raise EvidenceError("Manager read budget exhausted.")
+        self.used += 1
+
+
+read_budget: ContextVar[ReadBudget | None] = ContextVar("demarc_read_budget", default=None)
+
+
 class Settings(BaseModel):
     model_config = ConfigDict(extra="forbid", frozen=True, str_strip_whitespace=True)
 
@@ -206,6 +224,9 @@ class Reader:
 
     async def _read(self, endpoint: str, params: dict, *, raw: bool = False) -> Any:
         async with self._slots:
+            budget = read_budget.get()
+            if budget is not None:
+                budget.charge()
             await self._throttle()
             self.calls += 1
             token = audit_scope.set((self.config.id, self.operator))

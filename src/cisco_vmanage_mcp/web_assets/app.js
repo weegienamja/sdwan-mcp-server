@@ -1006,6 +1006,10 @@ function renderSnapshotSelectors() {
   before.disabled = disabled;
   after.disabled = disabled;
   byId("compare-snapshots-button").disabled = disabled;
+  byId("change-brief-button").disabled = disabled;
+  byId("comparison-result").textContent = disabled
+    ? "Capture at least two snapshots to compare fabric state."
+    : "Compare the snapshots or run a change brief to identify lost and recovered devices.";
 }
 
 function renderComparison(comparison) {
@@ -1095,20 +1099,58 @@ async function captureSnapshot() {
   }
 }
 
-async function compareSelectedSnapshots() {
+function renderChangeBrief({ brief, partial, has_more: hasMore }) {
+  const panel = byId("comparison-result");
+  const verdict = element("div", `comparison-verdict ${brief.verdict}`);
+  verdict.append(element("i", ""), element("strong", "", brief.verdict), element("span", "eyebrow", "Code Mode · Change brief"));
+  panel.replaceChildren(verdict);
+  if (partial) panel.append(element("p", "", "Partial evidence. Check the sources before drawing conclusions."));
+  if (hasMore) panel.append(element("p", "", "More changes exist. Device lists cover only the first 100 change records."));
+  const signed = n => n > 0 ? `+${n}` : String(n);
+  const alarms = brief.alarm_delta ? signed(brief.alarm_delta.Critical || 0) : "unknown";
+  const deltas = element("dl", "delta-grid");
+  for (const [label, value] of [
+    ["Critical alarms", alarms], ["BFD down", signed(brief.bfd_down_delta)],
+    ["Control down", signed(brief.control_down_delta)], ["Recovered", brief.recovered.length],
+  ]) {
+    const group = element("div", "");
+    group.append(element("dt", "", label), element("dd", "", String(value)));
+    deltas.append(group);
+  }
+  panel.append(deltas);
+  for (const [label, ips] of [["Lost reachability", brief.lost], ["Recovered devices", brief.recovered]]) {
+    if (!ips.length) continue;
+    const line = element("p", "brief-devices");
+    line.append(element("strong", "", label), document.createTextNode(ips.join(", ")));
+    panel.append(line);
+  }
+  if (!brief.lost.length && !brief.recovered.length) {
+    panel.append(element("p", "brief-devices", "No reachability transitions observed in the returned records."));
+  }
+}
+
+async function compareSelectedSnapshots(useBrief = false) {
   const before = byId("before-snapshot").value;
   const after = byId("after-snapshot").value;
   if (!before || !after || before === after) {
     announceError("Choose two different snapshots to compare");
     return;
   }
+  const controls = ["compare-snapshots-button", "change-brief-button", "before-snapshot", "after-snapshot"];
+  controls.forEach(id => { byId(id).disabled = true; });
+  const panel = byId("comparison-result");
+  panel.textContent = useBrief ? "Running change brief…" : "Comparing snapshots…";
   try {
-    const comparison = await requestJson(
-      `${API_BASE}/comparisons?before=${encodeURIComponent(before)}&after=${encodeURIComponent(after)}`,
-    );
-    renderComparison(comparison);
+    const query = new URLSearchParams({ before, after });
+    if (useBrief) query.set("recipe", "change_brief");
+    const comparison = await requestJson(`${API_BASE}/comparisons?${query}`);
+    if (before !== byId("before-snapshot").value || after !== byId("after-snapshot").value) return;
+    if (useBrief) renderChangeBrief(comparison);
+    else renderComparison(comparison);
   } catch (error) {
-    addErrorMessage(error.message);
+    panel.textContent = error.message;
+  } finally {
+    controls.forEach(id => { byId(id).disabled = state.snapshots.length < 2; });
   }
 }
 
@@ -2059,7 +2101,13 @@ document.querySelectorAll('input[name="assistant-mode"]').forEach((control) => {
 
 byId("refresh-button").addEventListener("click", loadOverview);
 byId("capture-snapshot-button").addEventListener("click", captureSnapshot);
-byId("compare-snapshots-button").addEventListener("click", compareSelectedSnapshots);
+byId("compare-snapshots-button").addEventListener("click", () => compareSelectedSnapshots());
+byId("change-brief-button").addEventListener("click", () => compareSelectedSnapshots(true));
+for (const id of ["before-snapshot", "after-snapshot"]) {
+  byId(id).addEventListener("change", () => {
+    byId("comparison-result").textContent = "Run a comparison for the selected snapshots.";
+  });
+}
 byId("collect-connector-button").addEventListener("click", collectConnectorEvidence);
 byId("create-workflow-button").addEventListener("click", createWorkflowDraft);
 byId("agent-form").addEventListener("submit", (event) => {

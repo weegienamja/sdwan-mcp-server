@@ -4,6 +4,10 @@ This roadmap begins from the audited read-only MCP server and the v1.2 browser O
 
 The [December enterprise comparison](research/2026-12-enterprise-comparison.md) describes the baseline and pilot acceptance criteria. The [enterprise MCP guide](ENTERPRISE_MCP.md) covers the implementation of all five priorities in this checkout. The recorder, scoped MCP workflows, application path evidence, target verification and audience previews have offline coverage. Customer staging, release-specific mappings and operator trials remain open. The MCP exposes no delivery or network change operation.
 
+## Version 3.0
+
+[Code Mode](CODE_MODE.md) adds local program execution, typed discovery, bounded live reads, four reusable investigations and an Assurance change brief. The next validation step is a controlled Manager pilot comparing coverage, payload size, elapsed time and operator decisions with the Classic tools.
+
 ## Product principles
 
 1. Begin with the operator's question, not a product or API selector.

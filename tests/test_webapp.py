@@ -745,6 +745,14 @@ def test_assurance_snapshot_lifecycle_and_comparison(tmp_path) -> None:
             "/api/v1/comparisons",
             params={"before": first.json()["id"], "after": second.json()["id"]},
         )
+        brief = browser.get(
+            "/api/v1/comparisons",
+            params={"before": first.json()["id"], "after": second.json()["id"], "recipe": "change_brief"},
+        )
+        reverse = browser.get(
+            "/api/v1/comparisons",
+            params={"after": first.json()["id"], "before": second.json()["id"], "recipe": "change_brief"},
+        )
         trends = browser.get("/api/v1/trends", params={"days": 30})
         freshness = browser.get(
             "/api/v1/freshness",
@@ -763,6 +771,9 @@ def test_assurance_snapshot_lifecycle_and_comparison(tmp_path) -> None:
     assert loaded.json()["id"] == first.json()["id"]
     assert comparison.status_code == 200
     assert comparison.json()["verdict"] == "unchanged"
+    assert brief.status_code == 200 and reverse.status_code == 400
+    assert brief.json()["brief"]["lost"] == []
+    assert "never-return-this" not in brief.text
     assert trends.status_code == 200
     assert trends.json()["snapshot_count"] == 2
     assert {series["fault_domain"] for series in trends.json()["series"]} == {

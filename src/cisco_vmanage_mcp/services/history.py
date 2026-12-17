@@ -179,28 +179,7 @@ class History:
     def compare(self, before: str, after: str, site: str | None, limit: int, offset: int) -> dict:
         self.fabric.check_site(site)
         a, b = (project(s, site) for s in self.pair(before, after))
-        if not a.devices and not b.devices:
-            raise EvidenceError("Site not observed in either snapshot.")
-        comparison = compare_snapshots(a, b).model_dump(mode="json")
-        partial = a.partial or b.partial
-        if partial:
-            comparison["verdict"] = "inconclusive"
-        if {LOGS["alarm"], "unattributed-alarms", "alarm-severity"}.intersection(
-            a.incomplete_sources + b.incomplete_sources
-        ):
-            comparison["alarm_delta"] = None
-        changes = list(deltas(a, b))
-        comparison.pop("device_changes")
-        comparison["configuration_changes"] = page(
-            comparison["configuration_changes"], limit, offset
-        )
-        return {
-            **comparison,
-            "site_id": site,
-            "partial": partial,
-            "changes": page(changes, limit, offset),
-            "missing": sorted(set(a.incomplete_sources + b.incomplete_sources))[:50],
-        }
+        return comparison_page(a, b, site, limit, offset)
 
     def timeline(self, start: str, end: str, site: str | None, limit: int, offset: int) -> dict:
         self.fabric.check_site(site)
@@ -301,6 +280,34 @@ class History:
                 else "Check route selection, control state and change audit records for this interval."
             ),
         }
+
+
+def comparison_page(
+    a: FabricSnapshot, b: FabricSnapshot, site: str | None, limit: int, offset: int
+) -> dict:
+    """Build the same evidence page for authorised recorder or browser snapshots."""
+    if not a.devices and not b.devices:
+        raise EvidenceError("Site not observed in either snapshot.")
+    comparison = compare_snapshots(a, b).model_dump(mode="json")
+    partial = a.partial or b.partial
+    if partial:
+        comparison["verdict"] = "inconclusive"
+    if {LOGS["alarm"], "unattributed-alarms", "alarm-severity"}.intersection(
+        a.incomplete_sources + b.incomplete_sources
+    ):
+        comparison["alarm_delta"] = None
+    changes = list(deltas(a, b))
+    comparison.pop("device_changes")
+    comparison["configuration_changes"] = page(
+        comparison["configuration_changes"], limit, offset
+    )
+    return {
+        **comparison,
+        "site_id": site,
+        "partial": partial,
+        "changes": page(changes, limit, offset),
+        "missing": sorted(set(a.incomplete_sources + b.incomplete_sources))[:50],
+    }
 
 
 class LossEvidence:

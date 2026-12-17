@@ -76,11 +76,14 @@ def build(stage: Path) -> Path:
     ], check=True)
     shutil.copy2(ROOT / "LICENSE", kit / "LICENSE")
     shutil.copy2(ROOT / "docs" / "WORKSTATION.md", kit / "README.md")
+    shutil.copy2(ROOT / "docs" / "CODE_MODE.md", kit / "CODE_MODE.md")
     shutil.copy2(ROOT / "scripts" / "Start SD-WAN.cmd", kit)
     shutil.copy2(ROOT / "scripts" / "Start SD-WAN.cmd", kit / "Start Demarc.cmd")
     add_edge_integration(kit)
     subprocess.run([str(python_dir / "python.exe"), "-m", "cisco_vmanage_mcp.workstation", "--help"],
                    cwd=kit, check=True)
+    subprocess.run([str(python_dir / "python.exe"), "-m", "cisco_vmanage_mcp.codemode"],
+                   cwd=kit, check=True, timeout=30)
     target = ROOT / "dist" / "SD-WAN-Workstation-Windows-x64.zip"
     target.parent.mkdir(exist_ok=True)
     with ZipFile(stage / "kit.zip", "w", ZIP_DEFLATED, compresslevel=4) as archive:

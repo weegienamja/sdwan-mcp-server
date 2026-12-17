@@ -308,7 +308,10 @@
             <div class="comparison-controls">
               <label for="before-snapshot">Before<select id="before-snapshot"></select></label>
               <label for="after-snapshot">After<select id="after-snapshot"></select></label>
-              <button class="button button-quiet" id="compare-snapshots-button" type="button">Compare</button>
+              <div class="capture-controls">
+                <button class="button button-quiet" id="compare-snapshots-button" type="button">Compare</button>
+                <button class="button button-primary" id="change-brief-button" type="button">Run change brief</button>
+              </div>
             </div>
             <div class="comparison-result" id="comparison-result" aria-live="polite"><p class="empty-state">Capture at least two snapshots to compare fabric state.</p></div>
           </section>

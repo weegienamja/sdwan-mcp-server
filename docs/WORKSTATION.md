@@ -6,6 +6,10 @@ Use your existing Qwen3.5-4B GGUF to ask about the devices visible to your own C
 
 The Windows app and Edge/Chrome extension are distributed together. [Download the Windows x64 ZIP](https://github.com/weegienamja/sdwan-mcp-server/releases/latest/download/SD-WAN-Workstation-Windows-x64.zip)
 
+## Check the bundled Code Mode worker
+
+From PowerShell in the extracted folder, run `.\python\python.exe -m cisco_vmanage_mcp.codemode`. Expect a fictional Demo NOC result with zero Manager reads. The separate MCP server can use this interpreter with `-m cisco_vmanage_mcp`. See [Code Mode setup](CODE_MODE.md). The browser sidebar has no program submission interface.
+
 ## Sign in with Edge or Chrome
 
 **Upgrading an unpacked installation?** Close the sidebar, extract the new kit over the same installation folder and choose **Reload** on the extension’s card in `edge://extensions` or `chrome://extensions`. Use the same browser profile. This keeps your chat history and Windows settings. If you move the kit, run **Set up Demarc.cmd** from its new location and load its **Edge extension** folder.

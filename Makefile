@@ -33,7 +33,7 @@ test:
 	$(PYTHON) -m coverage report --include='*/app.py' --fail-under=60
 
 lint:
-	$(PYTHON) -m ruff check src tests scripts/live_readonly_audit.py scripts/benchmark_enterprise.py
+	$(PYTHON) -m ruff check src tests scripts/live_readonly_audit.py scripts/benchmark_enterprise.py scripts/benchmark_codemode.py
 
 typecheck:
 	$(PYTHON) -m pyright

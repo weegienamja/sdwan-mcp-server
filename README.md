@@ -9,7 +9,43 @@
 
 **Demarc is a read-only Model Context Protocol (MCP) server for Cisco Catalyst SD-WAN Manager (vManage).** Network operations teams can ask an MCP client which branches lost connectivity, whether a voice path met its SLA, and what changed during a maintenance window. Demarc checks Manager data and retained snapshots, identifies missing evidence and prepares a handover for the next team.
 
-[Enterprise setup](docs/ENTERPRISE_MCP.md) · [All 35 tools](docs/REFERENCE.md#available-tools) · [Scale tests](#collection-at-scale) · [Security](#safety) · [Windows sidebar](#set-up-demarc-in-edge-or-chrome)
+[Code Mode guide](docs/CODE_MODE.md) · [Enterprise setup](docs/ENTERPRISE_MCP.md) · [35 Classic tools](docs/REFERENCE.md#available-tools) · [Scale tests](#collection-at-scale) · [Security](#safety) · [Windows sidebar](#set-up-demarc-in-edge-or-chrome)
+
+## New in v3.0 · Code Mode
+
+> Which branches have just lost transport redundancy, and what does the latest site report say?
+
+With **Code Mode**, an MCP client can compare two captures, filter the affected sites and look up each report in one investigation. Demarc runs the program locally in a fresh Monty worker. The client receives the selected findings alongside a separate record of the evidence used, including incomplete reads and pagination.
+
+| MCP tool | What the client can do |
+|---|---|
+| `demarc_search` | Discover authorised fabrics, methods and recipes. Ask for an exact name to get its argument schema or example program. |
+| `demarc_execute` | Run a restricted Python program or choose a built-in change brief, transport risk screen, recurring loss investigation or site handover. |
+
+**Try it without Cisco credentials.** After [installation](#quick-start), run `python -m cisco_vmanage_mcp.codemode` with the installed interpreter. The worker should report `Demo NOC` and zero Manager reads. To use Code Mode in an MCP client, add these settings to the server's existing `env` object and restart it.
+
+```json
+{
+  "DEMARC_TOOL_MODE": "code",
+  "DEMARC_CODE_LIVE": "0"
+}
+```
+
+| Tool mode | Single Manager | Operator profile |
+|---|---:|---:|
+| `classic` (default) | 35 | 14 |
+| `hybrid` | 37 | 16 |
+| `code` | 2 | 2 |
+
+The live switch controls programs only. Classic tools in Hybrid retain their existing access. Programs start with recorded snapshots and local service mappings. [Set up the recorder](docs/ENTERPRISE_MCP.md#set-up-the-recorder) before asking historical questions. [See a working program, available methods and limits](docs/CODE_MODE.md).
+
+**Offline benchmark.** Across 100 fictional edges, the two Code Mode schemas occupied 2,608 bytes of compact JSON, compared with 48,436 bytes for the full Classic catalogue. A program combined three reads into a 701-byte response including the evidence record. Its request was 630 bytes. The three separate results occupied 1,934 bytes. These measurements exclude discovery, MCP framing and model usage. [Reproduce the comparison](docs/CODE_MODE.md#measure-the-difference).
+
+### Run the change brief in Operations Canvas
+
+Open **Assurance**, choose two browser captures in time order and select **Run change brief**. This fixed program highlights devices that lost or regained reachability alongside alarm and session deltas. The example uses fictional data.
+
+![Operations Canvas change brief reporting one lost edge and an additional critical alarm](docs/assets/demarc-change-brief.png)
 
 ## One incident across 24 branches
 
@@ -104,7 +140,7 @@ The [benchmark](scripts/benchmark_enterprise.py) used synthetic responses and ch
 
 ## Quick start
 
-From a checkout of this version, install Demarc with Python 3.11 or newer. On Windows PowerShell, use a private virtual environment.
+From a checkout of this version, install Demarc with Python 3.11–3.14 on a platform with Pydantic Monty wheels. On Windows PowerShell, use a private virtual environment.
 
 ```powershell
 python -m venv .venv
@@ -116,7 +152,7 @@ The last command runs a local 100-edge simulation. It needs no Manager credentia
 
 <a name="available-tools"></a>
 
-### Choose the access model
+### Choose the access model in Classic mode
 
 | Deployment | Available tools | Intended use |
 |---|---|---|

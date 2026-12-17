@@ -2,6 +2,8 @@
 
 [Overview and screenshots](../README.md) · [Enterprise operations](ENTERPRISE_MCP.md) · [All tools](#available-tools) · [Configuration](#configuration) · [MCP clients](#usage-with-claude-desktop) · [Development](#development) · [Security](#security)
 
+**v3.0** adds [Code Mode](CODE_MODE.md). The tool list below describes Classic, the default. Set `DEMARC_TOOL_MODE=hybrid` to add two tools or `code` to expose only those two. The optional `DEMARC_CODE_LIVE=1` grant applies only inside programs.
+
 <a name="set-up-the-windows-app-and-edge"></a>
 
 ## Set up Demarc in Edge or Chrome

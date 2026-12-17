@@ -1,6 +1,6 @@
 [project]
 name = "cisco-vmanage-mcp"
-version = "2.6.0"
+version = "3.0.0"
 description = "MCP server exposing Cisco SD-WAN vManage APIs for LLM agents with correlation, root-cause analysis, and operational guardrails"
 readme = "README.md"
 license = { text = "Apache-2.0" }
@@ -12,6 +12,7 @@ keywords = ["cisco", "sd-wan", "vmanage", "mcp", "ai-agents", "defenseclaw"]
 dependencies = [
     "mcp[cli]>=1.28.1,<2.0.0",
     "anyio>=4,<5",
+    "pydantic-monty==1.7.0",
     "httpx>=0.27.0",
     "pydantic>=2.0.0",
     "python-dotenv>=1.0.0",
@@ -94,7 +95,7 @@ select = ["ASYNC", "B", "E4", "E7", "E9", "F", "I", "UP"]
 "tests/**/*.py" = ["B017"]
 
 [tool.pyright]
-include = ["src", "tests", "scripts/live_readonly_audit.py", "scripts/benchmark_enterprise.py"]
+include = ["src", "tests", "scripts/live_readonly_audit.py", "scripts/benchmark_enterprise.py", "scripts/benchmark_codemode.py"]
 pythonVersion = "3.11"
 typeCheckingMode = "basic"
 reportMissingTypeStubs = false
@@ -119,7 +120,7 @@ exclude_dirs = ["tests"]
 
 [tool.commitizen]
 name = "cz_conventional_commits"
-version = "2.6.0"
+version = "3.0.0"
 version_files = [
     "src/cisco_vmanage_mcp/__init__.py:__version__",
     "pyproject.toml:version",

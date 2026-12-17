@@ -1,5 +1,6 @@
 """FastMCP server definition and tool registration."""
 
+import asyncio
 import logging
 import os
 from contextlib import asynccontextmanager
@@ -24,6 +25,7 @@ from cisco_vmanage_mcp.tools import (
     tunnel_tools,
     version_tools,
 )
+from cisco_vmanage_mcp.tools.code_tools import CODE_TOOLS
 from cisco_vmanage_mcp.tools.enterprise_tools import ENTERPRISE_TOOLS
 
 # Suppress noisy HTTP request logs that pollute MCP stdio transport
@@ -32,16 +34,29 @@ logging.getLogger("httpcore").setLevel(logging.WARNING)
 
 
 PROFILED = "DEMARC_FABRICS_FILE" in os.environ
+MODE = os.getenv("DEMARC_TOOL_MODE", "classic")
+CODE_LIVE = os.getenv("DEMARC_CODE_LIVE", "0")
+if MODE not in {"classic", "hybrid", "code"} or CODE_LIVE not in {"0", "1"}:
+    raise RuntimeError("Use DEMARC_TOOL_MODE=classic|hybrid|code and DEMARC_CODE_LIVE=0|1.")
 
 
 @asynccontextmanager
 async def app_lifespan(_server: FastMCP):
     """Bind the tool surface and the grants to the same process configuration."""
-    if PROFILED != ("DEMARC_FABRICS_FILE" in os.environ):
+    if (
+        PROFILED != ("DEMARC_FABRICS_FILE" in os.environ)
+        or MODE != os.getenv("DEMARC_TOOL_MODE", "classic")
+        or CODE_LIVE != os.getenv("DEMARC_CODE_LIVE", "0")
+    ):
         raise RuntimeError("Restart the MCP server after changing its deployment profile.")
     fleet = Fleet.from_environment()
-    state = {"fleet":fleet, "operator":next(iter(fleet.fabrics.values())).operator}
-    if not PROFILED:
+    state = {
+        "fleet": fleet,
+        "operator": next(iter(fleet.fabrics.values())).operator,
+        "code_live": CODE_LIVE == "1",
+        "code_slots": asyncio.Semaphore(2),
+    }
+    if not PROFILED and MODE != "code":
         state["vmanage"] = fleet.select("default").reader
     try:
         if not PROFILED:
@@ -86,7 +101,12 @@ LEGACY_TOOLS = (
     (version_tools.vmanage_check_version, "Check Server Version"),
 )
 # Legacy tool calls have no fabric/site argument. Never expose them on a scoped connection.
-REGISTERED_TOOLS = ENTERPRISE_TOOLS if PROFILED else LEGACY_TOOLS + ENTERPRISE_TOOLS
+CLASSIC_TOOLS = ENTERPRISE_TOOLS if PROFILED else LEGACY_TOOLS + ENTERPRISE_TOOLS
+REGISTERED_TOOLS = {
+    "classic": CLASSIC_TOOLS,
+    "hybrid": CLASSIC_TOOLS + CODE_TOOLS,
+    "code": CODE_TOOLS,
+}[MODE]
 for function, title in REGISTERED_TOOLS:
     mcp.add_tool(function, annotations=read_only_annotations(title))
 

@@ -28,6 +28,7 @@ from starlette.types import Receive, Scope, Send
 
 from cisco_vmanage_mcp import __version__
 from cisco_vmanage_mcp.client import VManageClient
+from cisco_vmanage_mcp.codemode.canvas import change_brief
 from cisco_vmanage_mcp.server import REGISTERED_TOOLS
 from cisco_vmanage_mcp.services.browser_ai import (
     BrowserExplainer,
@@ -64,6 +65,7 @@ from cisco_vmanage_mcp.services.evidence import (
     rows_from,
     severity_available,
 )
+from cisco_vmanage_mcp.services.fabrics import EvidenceError
 from cisco_vmanage_mcp.services.governance import (
     AuthorizationError,
     ConflictError,
@@ -589,6 +591,7 @@ def create_web_app(
         app.state.investigation_store_lock = asyncio.Lock()
         app.state.snapshot_store = snapshot_store
         app.state.snapshot_store_lock = asyncio.Lock()
+        app.state.brief_slots = asyncio.Semaphore(2)
         app.state.connector_registry = connector_registry or build_default_registry()
         app.state.workflow_store = workflow_store
         app.state.workflow_store_lock = asyncio.Lock()
@@ -1268,6 +1271,17 @@ def create_web_app(
         )
         if before is None or after is None:
             return JSONResponse({"error": "Snapshot not found"}, status_code=404)
+        if request.query_params.get("recipe") == "change_brief":
+            slots = request.app.state.brief_slots
+            if slots.locked():
+                return JSONResponse({"error": "Busy. Retry shortly."}, status_code=429)
+            try:
+                async with slots, asyncio.timeout(15):
+                    return JSONResponse(await change_brief(before, after))
+            except EvidenceError as exc:
+                return JSONResponse({"error": str(exc)}, status_code=400)
+            except Exception:
+                return JSONResponse({"error": "Brief unavailable. Use Compare."}, status_code=503)
         comparison = compare_snapshots(before, after)
         return JSONResponse(comparison.model_dump(mode="json"))
 

@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.0.0] - 2026-12-17
+
+### Added
+
+- Added optional Code Mode with two MCP tools for SDK discovery and locally sandboxed investigations. Hybrid mode exposes both beside the existing tools.
+- Added eight retained-evidence and local methods, four separately enabled live methods, typed argument validation, per-investigation limits and host-owned evidence records.
+- Added four built-in investigations, a fixed change brief in Operations Canvas, a network-free installed-package check and a reproducible 100-edge benchmark.
+
+### Upgrade
+
+- Classic remains the default for existing clients. The Python package now installs Pydantic Monty 1.7.0 and its native worker. Use a supported Python 3.11–3.14 platform and upgrade the workstation kit as a unit. No changes to recorder storage or existing grants are required.
+
 ## [2.6.0] - 2026-12-13
 
 ### Added

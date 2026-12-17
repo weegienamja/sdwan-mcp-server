@@ -620,6 +620,9 @@ td { padding: 12px 14px; border-top: 1px solid var(--line); }
 .comparison-verdict.improved i, .comparison-verdict.unchanged i { background: var(--green); }
 .comparison-verdict.regressed i { background: var(--red); }
 .comparison-verdict.mixed i { background: var(--amber); }
+.comparison-verdict { flex-wrap: wrap; }
+.brief-devices { margin: 16px 0 0; color: var(--ink); font-size: 14px; overflow-wrap: anywhere; }
+.brief-devices strong { margin-right: 12px; }
 .delta-grid { margin: 15px 0 0; display: grid; grid-template-columns: repeat(4, minmax(100px, 1fr)); }
 .delta-grid div { padding: 5px 14px; border-left: 1px solid var(--line); }
 .delta-grid div:first-child { border-left: 0; padding-left: 0; }

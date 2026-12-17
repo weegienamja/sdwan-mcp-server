@@ -4,6 +4,8 @@ The five priorities from the [December comparison](research/2026-12-enterprise-c
 
 ## Choose a deployment mode
 
+The counts below apply to Classic. [Code Mode](CODE_MODE.md) retains these operator grants and exposes two tools. Hybrid adds both tools alongside Classic.
+
 | Mode | Available tools | Identity and data |
 |---|---|---|
 | Single Manager, no `DEMARC_FABRICS_FILE` | 35 | The existing 21 tools plus 14 workflows. The fabric alias is `default`. Only use this mode for a trusted local owner with full Manager access. It includes the existing running-configuration reader. |
