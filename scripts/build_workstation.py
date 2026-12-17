@@ -30,7 +30,7 @@ def add_edge_integration(kit: Path) -> None:
 
     shutil.copytree(ROOT / "src/cisco_vmanage_mcp/edge_addon", kit / "Edge extension")
     shutil.copy2(ROOT / "scripts" / "Set up Edge.cmd", kit)
-    shutil.copy2(ROOT / "scripts" / "Set up Edge.cmd", kit / "Set up Demarc.cmd")
+    shutil.copy2(ROOT / "scripts" / "Set up Edge.cmd", kit / "Set up WANCairn.cmd")
     # distlib's console launcher resolves this interpreter relative to itself after extraction.
     vendor = Path(distlib.__file__).parent
     stub = (vendor / "t64.exe").read_bytes()
@@ -78,8 +78,14 @@ def build(stage: Path) -> Path:
     shutil.copy2(ROOT / "docs" / "WORKSTATION.md", kit / "README.md")
     shutil.copy2(ROOT / "docs" / "CODE_MODE.md", kit / "CODE_MODE.md")
     shutil.copy2(ROOT / "scripts" / "Start SD-WAN.cmd", kit)
-    shutil.copy2(ROOT / "scripts" / "Start SD-WAN.cmd", kit / "Start Demarc.cmd")
+    shutil.copy2(ROOT / "scripts" / "Start SD-WAN.cmd", kit / "Start WANCairn.cmd")
+    for name in ("Start Global.cmd", "Preview Global.cmd"):
+        shutil.copy2(ROOT / "scripts" / name, kit)
+    shutil.copy2(ROOT / "docs" / "GLOBAL.md", kit)
+    shutil.copy2(ROOT / "deploy" / "demarc-fabrics.example.json", kit)
     add_edge_integration(kit)
+    subprocess.run([str(python_dir / "python.exe"), "-m", "cisco_vmanage_mcp.webapp", "--help"],
+                   cwd=kit, check=True)
     subprocess.run([str(python_dir / "python.exe"), "-m", "cisco_vmanage_mcp.workstation", "--help"],
                    cwd=kit, check=True)
     subprocess.run([str(python_dir / "python.exe"), "-m", "cisco_vmanage_mcp.codemode"],

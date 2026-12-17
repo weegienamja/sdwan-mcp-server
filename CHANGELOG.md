@@ -5,6 +5,20 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [3.1.0] - 2026-12-17
+
+### Added
+
+- Global dashboard with a locally bundled interactive world map, region and country views, a searchable site directory and a per-Manager inventory report.
+- Site dashboards show scoped WAN edges, BFD, control sessions, transport measurements, ownership and circuit details. Each page revalidates site membership.
+- Optional site coordinates, display name, city, country and time zone. Unmapped sites remain visible.
+- An offline `vmanage-web --demo` preview and Windows launchers for the demo and live profile.
+
+### Changed
+
+- Renamed Demarc to WANCairn. Existing MCP identifiers, environment keys, package and recorder state remain compatible.
+- With `DEMARC_FABRICS_FILE` set, the browser uses the operator profile and disables unscoped Operations Canvas routes. Single-Manager users can reach the dashboard from Canvas under **Global**.
+
 ## [3.0.0] - 2026-12-17
 
 ### Added

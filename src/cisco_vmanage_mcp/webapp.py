@@ -29,6 +29,7 @@ from starlette.types import Receive, Scope, Send
 from cisco_vmanage_mcp import __version__
 from cisco_vmanage_mcp.client import VManageClient
 from cisco_vmanage_mcp.codemode.canvas import change_brief
+from cisco_vmanage_mcp.global_web import global_routes, profile_app
 from cisco_vmanage_mcp.server import REGISTERED_TOOLS
 from cisco_vmanage_mcp.services.browser_ai import (
     BrowserExplainer,
@@ -65,7 +66,8 @@ from cisco_vmanage_mcp.services.evidence import (
     rows_from,
     severity_available,
 )
-from cisco_vmanage_mcp.services.fabrics import EvidenceError
+from cisco_vmanage_mcp.services.fabrics import EvidenceError, Fleet
+from cisco_vmanage_mcp.services.global_demo import demo_fleet
 from cisco_vmanage_mcp.services.governance import (
     AuthorizationError,
     ConflictError,
@@ -565,6 +567,8 @@ def create_web_app(
     deployment_settings: WebDeploymentSettings | None = None,
     identity_verifier: IdentityVerifier | None = None,
     setup_service: SetupService | None = None,
+    fleet: Fleet | None = None,
+    demo: bool = False,
 ) -> Starlette:
     """Create the local browser application with injectable dependencies."""
     factory = client_factory or VManageClient
@@ -572,6 +576,25 @@ def create_web_app(
     verifier = identity_verifier
     if settings.auth_mode == "oidc" and verifier is None:
         verifier = OidcIdentityVerifier(settings)
+    middleware = [
+        Middleware(
+            BrowserSecurityMiddleware,
+            settings=settings,
+            local_actor=LOCAL_ACTOR,
+            verifier=verifier,
+        )
+    ]
+
+    if demo:
+        if settings.auth_mode != "local" or fleet is not None:
+            raise ValueError("The offline demo requires local mode and its own inventory.")
+        return profile_app(demo_fleet(), True, middleware)
+    if fleet is not None or "DEMARC_FABRICS_FILE" in os.environ:
+        profile = fleet if fleet is not None else Fleet.from_environment()
+        if settings.auth_mode == "oidc" and profile.tenant != settings.tenant_id:
+            raise ValueError("The fabric profile must match the browser tenant.")
+        return profile_app(profile, False, middleware)
+
     configured_setup_service = setup_service or LocalSetupService()
 
     @asynccontextmanager
@@ -1928,20 +1951,12 @@ def create_web_app(
             return JSONResponse({"error": str(exc)}, status_code=403)
         return JSONResponse({"error": "Execution is unavailable"}, status_code=403)
 
-    middleware = [
-        Middleware(
-            BrowserSecurityMiddleware,
-            settings=settings,
-            local_actor=LOCAL_ACTOR,
-            verifier=verifier,
-        )
-    ]
-
     return Starlette(
         routes=[
             Route("/health/live", live),
             Route("/health/ready", ready),
             Route("/", index),
+            *global_routes(),
             Route("/api/v1/setup", setup_status),
             Route("/api/v1/setup/qualify", qualify_setup_connection, methods=["POST"]),
             Route("/api/v1/setup/test", test_setup_connection, methods=["POST"]),
@@ -2124,6 +2139,7 @@ def main(args: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(description="Cisco SD-WAN browser operations canvas")
     parser.add_argument("--host", default=settings.host)
     parser.add_argument("--port", type=int, default=settings.port)
+    parser.add_argument("--demo", action="store_true", help="Preview fictional sites offline")
     parsed = parser.parse_args(args)
     if settings.auth_mode == "local" and not is_loopback_host(parsed.host):
         raise SystemExit("The browser workspace is local-only; bind to a loopback host")
@@ -2136,7 +2152,7 @@ def main(args: list[str] | None = None) -> None:
     except ValidationError as exc:
         raise SystemExit(f"Invalid browser deployment configuration: {exc}") from exc
     uvicorn.run(
-        create_web_app(deployment_settings=settings),
+        create_web_app(deployment_settings=settings, demo=parsed.demo),
         host=parsed.host,
         port=parsed.port,
         reload=False,

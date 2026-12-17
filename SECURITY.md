@@ -12,7 +12,7 @@ Include the affected version, entry point, sanitized reproduction steps, impact,
 
 ## Code Mode
 
-Classic remains the default. Run the [Code Mode worker](docs/CODE_MODE.md) under the operator's least-privilege account with protected executable paths and a private state directory. The interpreter and subprocess provide language and crash isolation. Use OS-level isolation and resource controls for hostile workloads. Keep live reads disabled until the profile and permitted destinations have been reviewed. Treat program results as untrusted data. Only host-generated evidence records carry Demarc's verdicts.
+Classic remains the default. Run the [Code Mode worker](docs/CODE_MODE.md) under the operator's least-privilege account with protected executable paths and a private state directory. The interpreter and subprocess provide language and crash isolation. Use OS-level isolation and resource controls for hostile workloads. Keep live reads disabled until the profile and permitted destinations have been reviewed. Treat program results as untrusted data. Only host-generated evidence records carry WANCairn's verdicts.
 
 ## Deployment baseline
 

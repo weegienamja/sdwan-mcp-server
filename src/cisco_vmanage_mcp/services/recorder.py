@@ -366,7 +366,12 @@ async def get_bulk_sessions(
 
 
 async def edge_detail(
-    fabric: Fabric, ip: str, row: dict, bulk: BulkSessions | None = None
+    fabric: Fabric,
+    ip: str,
+    row: dict,
+    bulk: BulkSessions | None = None,
+    *,
+    include_hashes: bool = True,
 ) -> Detail:
     cfg = fabric.config
     path_time = datetime.now(UTC)
@@ -426,7 +431,7 @@ async def edge_detail(
     if bup and not samples:
         issues.add(APP_ROUTE_ENDPOINT)
     digest = None
-    if cfg.capture_hashes:
+    if cfg.capture_hashes and include_hashes:
         uid = str(row.get("uuid") or row.get("device-uuid") or "").strip()
         digest = await read_configuration_digest(fabric.reader, uid)
         if not digest:

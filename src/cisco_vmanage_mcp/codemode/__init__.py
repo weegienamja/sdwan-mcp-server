@@ -1,1 +1,1 @@
-"""Read-only investigation programs for Demarc."""
+"""Read-only investigation programs for WANCairn."""

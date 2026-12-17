@@ -1,4 +1,4 @@
-# Demarc technical reference
+# WANCairn technical reference
 
 [Overview and screenshots](../README.md) · [Enterprise operations](ENTERPRISE_MCP.md) · [All tools](#available-tools) · [Configuration](#configuration) · [MCP clients](#usage-with-claude-desktop) · [Development](#development) · [Security](#security)
 
@@ -6,33 +6,33 @@
 
 <a name="set-up-the-windows-app-and-edge"></a>
 
-## Set up Demarc in Edge or Chrome
+## Set up WANCairn in Edge or Chrome
 
 **Already installed?** Close the sidebar, extract the new ZIP over the existing kit and reload the extension in the same browser profile to keep your saved chats. [Upgrade and setup guide](WORKSTATION.md#sign-in-with-edge-or-chrome)
 
-The ZIP includes the Windows app, the Demarc extension, Python and the CPU inference runtime. Have your Qwen3.5-4B `.gguf` in **Downloads** and the address you normally use to reach Manager after signing in. In work mode, sign in to Manager with your company SSO and MFA. No API token or gateway is required.
+The ZIP includes the Windows app, the WANCairn extension, Python and the CPU inference runtime. Have your Qwen3.5-4B `.gguf` in **Downloads** and the address you normally use to reach Manager after signing in. In work mode, sign in to Manager with your company SSO and MFA. No API token or gateway is required.
 
-1. **Extract the kit.** In File Explorer, open **Downloads**, right-click **SD-WAN-Workstation-Windows-x64.zip** and choose **Extract All**. Pick a local folder you can keep, such as `C:\Users\<your-name>\SD-WAN-Workstation`. Open the extracted folder containing **Set up Demarc.cmd** and **Edge extension**. Keep the contents together.
+1. **Extract the kit.** In File Explorer, open **Downloads**, right-click **SD-WAN-Workstation-Windows-x64.zip** and choose **Extract All**. Pick a local folder you can keep, such as `C:\Users\<your-name>\SD-WAN-Workstation`. Open the extracted folder containing **Set up WANCairn.cmd** and **Edge extension**. Keep the contents together.
 
-2. **Register your Manager.** Double-click **Set up Demarc.cmd** under your usual Windows account. For DevNet-only use, press **Enter** at the work Manager prompt. Otherwise enter the HTTPS address from the signed-in **Manager** tab, including the port if one is shown. For example, if the dashboard is at `https://manager.example.com:8443/app/dashboard`, enter `https://manager.example.com:8443`.
+2. **Register your Manager.** Double-click **Set up WANCairn.cmd** under your usual Windows account. For DevNet-only use, press **Enter** at the work Manager prompt. Otherwise enter the HTTPS address from the signed-in **Manager** tab, including the port if one is shown. For example, if the dashboard is at `https://manager.example.com:8443/app/dashboard`, enter `https://manager.example.com:8443`.
 
 3. **Select Qwen.** Setup searches your user account’s **Downloads** folder for matching GGUFs. With one match it prints `Using` and the full path. With several, type the number beside the model you want. If prompted for a path, right-click your GGUF in File Explorer, choose **Copy as path**, paste it into the setup window and press **Enter**. For a split model, keep the shards together and select the first (`00001-of-…`). Setup prints the **Edge extension** folder to use next.
 
-4. **Load the extension in your work Edge or Chrome profile.** If your organisation allows unpacked extensions, open `edge://extensions` or `chrome://extensions`, turn on **Developer mode** and click **Load unpacked**. Select the **Edge extension** folder printed by setup. It contains `manifest.json`. Click **Select Folder** and look for **Demarc** in the installed list. If your organisation locks these controls, ask IT to deploy the bundled extension and allow its local native messaging host. [Microsoft’s Edge installation guide](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading)
+4. **Load the extension in your work Edge or Chrome profile.** If your organisation allows unpacked extensions, open `edge://extensions` or `chrome://extensions`, turn on **Developer mode** and click **Load unpacked**. Select the **Edge extension** folder printed by setup. It contains `manifest.json`. Click **Select Folder** and look for **WANCairn** in the installed list. If your organisation locks these controls, ask IT to deploy the bundled extension and allow its local native messaging host. [Microsoft’s Edge installation guide](https://learn.microsoft.com/en-us/microsoft-edge/extensions/getting-started/extension-sideloading)
 
-5. **Put Diagnose on the toolbar.** Open **Extensions** beside the address bar. Find **Demarc** and select **Show in toolbar** in Edge or the **pin** in Chrome. Hover over its toolbar icon to see **Diagnose with local Qwen**.
+5. **Put Diagnose on the toolbar.** Open **Extensions** beside the address bar. Find **WANCairn** and select **Show in toolbar** in Edge or the **pin** in Chrome. Hover over its toolbar icon to see **Diagnose with local Qwen**.
 
-6. **Capture a snapshot.** Connect to your work network or VPN if required. Open the configured Manager in that browser profile and complete your usual SSO and MFA. Once the **Manager dashboard** is visible, click the extension’s toolbar icon or press **Alt+Shift+Q**. Keep the Manager tab open. The **Demarc** sidebar opens alongside Manager and shows the inventory count and capture time. Expand **Collection results** to see which reads succeeded.
+6. **Capture a snapshot.** Connect to your work network or VPN if required. Open the configured Manager in that browser profile and complete your usual SSO and MFA. Once the **Manager dashboard** is visible, click the extension’s toolbar icon or press **Alt+Shift+Q**. Keep the Manager tab open. The **WANCairn** sidebar opens alongside Manager and shows the inventory count and capture time. Expand **Collection results** to see which reads succeeded.
 
 7. **Ask about the estate.** In **Question about this snapshot**, try **Which sites have unreachable devices?** and click **Ask Qwen**. Use **Device detail** for a device’s BFD sessions, control connections and system status. Choose **Refresh snapshot** when you want current evidence. Qwen answers from the captured data on your laptop.
 
 **To continue an investigation**, ask a follow-up in the same conversation, or choose **New chat** to start with an empty history. **Saved chats** lets you read a conversation for this Manager even when it is unreachable. Capture a snapshot to continue the thread with current evidence. Each answer shows the snapshot time. [How local chat history works](WORKSTATION.md#chat-history)
 
-**To use the Cisco lab**, switch on **Sandbox mode** in the sidebar and choose **Sign in to DevNet**. Launch the SD-WAN lab from the catalogue. Follow the reservation’s instructions, sign in to its Manager, then click Demarc on that tab. Changing environments clears the displayed snapshot and transcript. Saved chats are scoped to each Manager and environment. For a different lab hostname, see [DevNet setup](WORKSTATION.md#devnet-sandbox).
+**To use the Cisco lab**, switch on **Sandbox mode** in the sidebar and choose **Sign in to DevNet**. Launch the SD-WAN lab from the catalogue. Follow the reservation’s instructions, sign in to its Manager, then click WANCairn on that tab. Changing environments clears the displayed snapshot and transcript. Saved chats are scoped to each Manager and environment. For a different lab hostname, see [DevNet setup](WORKSTATION.md#devnet-sandbox).
 
-**To try Qwen offline first**, open PowerShell in the extracted folder and run `& '.\Start Demarc.cmd' --check-model`. It asks the local GGUF about three sample devices.
+**To try Qwen offline first**, open PowerShell in the extracted folder and run `& '.\Start WANCairn.cmd' --check-model`. It asks the local GGUF about three sample devices.
 
-**If the workstation disconnects**, run **Set up Demarc.cmd** again under the same Windows account. Repeat setup if you move the kit or GGUF. If the kit moved, repeat **Load unpacked** with the new extension folder. If **Collection results** shows **denied**, check that your Cisco role can read that data. [Workstation and IT deployment details](WORKSTATION.md)
+**If the workstation disconnects**, run **Set up WANCairn.cmd** again under the same Windows account. Repeat setup if you move the kit or GGUF. If the kit moved, repeat **Load unpacked** with the new extension folder. If **Collection results** shows **denied**, check that your Cisco role can read that data. [Workstation and IT deployment details](WORKSTATION.md)
 
 ![](assets/fabric-rule.svg)
 
@@ -418,7 +418,7 @@ make build
 
 ## Usage with Claude Desktop
 
-The client examples below use the default single-Manager setup. Substitute the absolute path to the Python interpreter where you installed Demarc. For a scoped process, follow the [enterprise client configuration](../README.md#quick-start).
+The client examples below use the default single-Manager setup. Substitute the absolute path to the Python interpreter where you installed WANCairn. For a scoped process, follow the [enterprise client configuration](../README.md#quick-start).
 
 ### macOS
 

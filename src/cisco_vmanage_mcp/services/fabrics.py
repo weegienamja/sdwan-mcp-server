@@ -66,9 +66,25 @@ class Circuit(Settings):
 class Site(Settings):
     region: Name
     owner: str = Field(min_length=1, max_length=90)
+    name: str | None = Field(default=None, min_length=1, max_length=100)
+    country: str | None = Field(default=None, min_length=1, max_length=90)
+    city: str | None = Field(default=None, min_length=1, max_length=90)
+    timezone: str | None = Field(default=None, min_length=1, max_length=80)
+    latitude: float | None = Field(default=None, ge=-90, le=90, allow_inf_nan=False)
+    longitude: float | None = Field(default=None, ge=-180, le=180, allow_inf_nan=False)
     criticality: Literal["low", "normal", "high", "critical"] = "normal"
     services: tuple[Name, ...] = ()
     circuits: tuple[Circuit, ...] = ()
+
+    def service_context(self) -> dict:
+        """Keep dashboard location fields out of existing investigation reports."""
+        return self.model_dump(include={"region", "owner", "criticality", "services", "circuits"})
+
+    @model_validator(mode="after")
+    def coordinate_pair(self) -> Site:
+        if (self.latitude is None) != (self.longitude is None):
+            raise ValueError("Set both latitude and longitude or omit both.")
+        return self
 
 
 class Intent(Settings):
@@ -409,6 +425,7 @@ class Fleet:
         base: Path,
         factory: Callable[[FabricConfig], Client] = _client,
     ):
+        self.tenant = deployment.tenant
         self.fabrics = {
             f.id: Fabric(f, deployment.operator, deployment.tenant, base, factory)
             for f in deployment.fabrics
@@ -439,5 +456,5 @@ class Fleet:
             return cls(deployment, base, lambda _: VManageClient())
         except (OSError, ValueError):
             raise ConfigurationError(
-                "Invalid Demarc fabric configuration. Check the deployment file and environment."
+                "Invalid WANCairn fabric configuration. Check the deployment file and environment."
             ) from None

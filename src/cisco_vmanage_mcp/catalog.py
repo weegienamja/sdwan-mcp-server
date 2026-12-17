@@ -10,13 +10,13 @@ from cisco_vmanage_mcp import __version__
 from cisco_vmanage_mcp.server import mcp
 
 LOCAL_USE = (
-    "This Glama release publishes the Demarc tool schemas. "
-    "Run the Demarc Windows app or the cisco-vmanage-mcp server locally to query your Manager."
+    "This Glama release publishes the WANCairn tool schemas. "
+    "Run the WANCairn Windows app or the cisco-vmanage-mcp server locally to query your Manager."
 )
 
 
 async def main() -> None:
-    catalog = Server("Demarc", version=__version__, instructions=LOCAL_USE)
+    catalog = Server("WANCairn", version=__version__, instructions=LOCAL_USE)
     # Share the local schemas, without starting the Manager client or registering its handlers.
     catalog.list_tools()(mcp.list_tools)
 

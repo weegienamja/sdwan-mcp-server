@@ -170,7 +170,7 @@ def assess(
                     ip,
                     d.device_uuid,
                     d.site_id,
-                    fabric.config.sites[d.site_id].model_dump()
+                    fabric.config.sites[d.site_id].service_context()
                     if d.site_id in fabric.config.sites
                     else None,
                 )

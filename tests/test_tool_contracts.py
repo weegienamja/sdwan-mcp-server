@@ -88,7 +88,7 @@ async def test_catalog_lists_local_schemas_and_declines_every_call(tmp_path) -> 
             result = await session.call_tool(tool.name, args)
             assert result.isError, tool.name
             assert result.content[0].type == "text"
-            assert "Run the Demarc Windows app" in result.content[0].text
+            assert "Run the WANCairn Windows app" in result.content[0].text
 
 
 def test_every_tool_has_audit_wrapper() -> None:

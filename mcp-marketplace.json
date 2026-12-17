@@ -1,10 +1,10 @@
 {
   "name": "cisco-vmanage-mcp",
-  "displayName": "Cisco vManage MCP",
+  "displayName": "WANCairn for Cisco vManage",
   "description": "Read-only Cisco SD-WAN vManage inventory, health, correlation, and incident diagnostics",
-  "version": "3.0.0",
+  "version": "3.1.0",
   "license": "Apache-2.0",
-  "repository": "https://wwwin-github.cisco.com/jamiblai/sdwan-mcp-server",
+  "repository": "https://github.com/weegienamja/sdwan-mcp-server",
   "command": "python",
   "args": ["-m", "cisco_vmanage_mcp"],
   "type": "stdio",

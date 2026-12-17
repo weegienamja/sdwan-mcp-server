@@ -1,0 +1,37 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#eef3f7">
+  <title>WANCairn | Global infrastructure</title>
+  <link rel="icon" href="/assets/cairn.svg">
+  <link rel="stylesheet" href="/assets/global.css">
+  <script type="module" src="/assets/global.js"></script>
+</head>
+<body>
+  <a href="#main" class="skip">Skip to dashboard</a>
+  <aside id="rail">
+    <a href="#overview" class="brand"><img width="32" height="32" src="/assets/cairn.svg" alt="">WANCairn</a>
+    <nav aria-label="Dashboards" id="navigation"></nav>
+    <div class="footer">
+      <a id="canvas" href="/" hidden>Operations Canvas ↗</a>
+      <span id="version">Read-only</span>
+    </div>
+  </aside>
+  <div class="workspace">
+    <header>
+      <button id="menu" aria-label="Toggle navigation" aria-controls="rail" aria-expanded="false"></button>
+      <div id="crumb"></div>
+      <span id="demo" hidden>Demo data</span>
+      <span id="time" role="status">Connecting…</span>
+      <button id="refresh" aria-label="Refresh evidence" title="Refresh evidence"></button>
+    </header>
+    <main id="main" tabindex="-1">
+      <div id="notice" role="alert"></div>
+      <div id="title"></div>
+      <div id="content"></div>
+    </main>
+  </div>
+</body>
+</html>

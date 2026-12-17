@@ -16,8 +16,14 @@
       "detail_ttl_seconds": 0,
       "sites": {
         "101": {
-          "region": "north",
+          "region": "Europe",
           "owner": "Network Operations",
+          "name": "Glasgow office",
+          "city": "Glasgow",
+          "country": "United Kingdom",
+          "timezone": "Europe/London",
+          "latitude": 55.8642,
+          "longitude": -4.2518,
           "criticality": "high",
           "services": [
             "voice",
@@ -60,15 +66,21 @@
       "username_env": "BRANCH_MANAGER_USER",
       "password_env": "BRANCH_MANAGER_PASSWORD",
       "allowed_regions": [
-        "north"
+        "North-America"
       ],
       "allowed_sites": [
         "101"
       ],
       "sites": {
         "101": {
-          "region": "north",
+          "region": "North-America",
           "owner": "Branch Services",
+          "name": "Toronto office",
+          "city": "Toronto",
+          "country": "Canada",
+          "timezone": "America/Toronto",
+          "latitude": 43.6532,
+          "longitude": -79.3832,
           "criticality": "normal",
           "services": [
             "erp"

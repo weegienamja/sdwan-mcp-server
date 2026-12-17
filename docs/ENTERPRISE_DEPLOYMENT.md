@@ -2,6 +2,12 @@
 
 This guide describes the supported production topology for the browser Operations Canvas. The current product scope is Cisco Catalyst SD-WAN managed by vManage. Support for other Cisco product families is roadmap work and must not be inferred from the shared Cisco branding.
 
+## Global dashboard in v3.1
+
+For a multi-Manager or site-restricted deployment, set `DEMARC_FABRICS_FILE` in the web process and follow the [profile guide](GLOBAL.md). Use one deployment per tenant **and grant set**. Each authenticated viewer of that process can see the same authorised inventory. OIDC requires the profile tenant to match `VMANAGE_WEB_TENANT_ID`. The identity, host and TLS checks below still apply.
+
+A profile serves the dashboard at `/` and `/global` and disables the Canvas endpoints. In this mode the readiness probe checks the service itself. Use **vManage** in the dashboard to verify per-Manager coverage. The remaining Canvas setup and storage instructions apply to single-Manager deployments without a profile.
+
 ## Deployment boundary
 
 Deploy one application instance per customer tenant and vManage environment. The application is not a multi-tenant SaaS service: investigation, snapshot, workflow, and audit storage is isolated by deployment. OIDC identities must carry the configured tenant claim, and a token for any other tenant is rejected.

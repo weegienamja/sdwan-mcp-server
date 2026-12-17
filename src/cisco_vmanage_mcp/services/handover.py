@@ -43,7 +43,7 @@ async def service_context(
         raise EvidenceError("External evidence requires a site in the authorised service map.")
     result: dict[str, Any] = {
         "site_id": site,
-        "local_cmdb": meta.model_dump() if meta else None,
+        "local_cmdb": meta.service_context() if meta else None,
         "window_hours": hours,
         "external": [],
         "partial": not bool(meta),

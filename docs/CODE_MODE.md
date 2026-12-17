@@ -1,6 +1,6 @@
-# Demarc 3.0 · Code Mode
+# WANCairn 3.0 · Code Mode
 
-An MCP client can ask Demarc to run a short investigation on the operator's machine. Each program sees one authorised fabric, a dictionary of string inputs and a selection of read-only operations. Demarc returns a compact result with a separate host-generated evidence record. No cloud execution service or additional model account is required.
+An MCP client can ask WANCairn to run a short investigation on the operator's machine. Each program sees one authorised fabric, a dictionary of string inputs and a selection of read-only operations. WANCairn returns a compact result with a separate host-generated evidence record. No cloud execution service or additional model account is required.
 
 ## Install and check
 
@@ -22,13 +22,13 @@ Set process environment variables in the MCP client before startup. Keep the exi
 {
   "mcpServers": {
     "demarc": {
-      "command": "C:\\Demarc\\.venv\\Scripts\\python.exe",
+      "command": "C:\\WANCairn\\.venv\\Scripts\\python.exe",
       "args": ["-m", "cisco_vmanage_mcp"],
       "env": {
         "DEMARC_TOOL_MODE": "code",
         "DEMARC_CODE_LIVE": "0",
-        "DEMARC_FABRICS_FILE": "C:\\ProgramData\\Demarc\\config\\regional-noc.json",
-        "DEMARC_STATE_DIR": "C:\\ProgramData\\Demarc\\evidence"
+        "DEMARC_FABRICS_FILE": "C:\\ProgramData\\WANCairn\\config\\regional-noc.json",
+        "DEMARC_STATE_DIR": "C:\\ProgramData\\WANCairn\\evidence"
       }
     }
   }
@@ -97,7 +97,7 @@ For example, with live reads enabled, `await fleet_inventory(site_id="101", limi
 
 ## Read the evidence first
 
-- `program_result` is an untrusted calculation. It can be wrong or omit important data. Demarc independently supplies `fabric`, `manager_reads`, `execution_enabled: false`, `partial` and one `evidence` entry per successful SDK call. Review the host verdict, precheck and verification fields when present. A program cannot approve a change.
+- `program_result` is an untrusted calculation. It can be wrong or omit important data. WANCairn independently supplies `fabric`, `manager_reads`, `execution_enabled: false`, `partial` and one `evidence` entry per successful SDK call. Review the host verdict, precheck and verification fields when present. A program cannot approve a change.
 - `partial` is conservative. It stays true if any call returned incomplete evidence or indicated another page, even when the program continued paging. Review each `has_more`, pass a narrower scope or advance `offset` by the page size. Never infer full coverage from an empty result. Use explicit snapshot IDs to keep related reads consistent.
 - Use **Assurance → Run change brief** in Operations Canvas to run the fixed comparison against two browser captures. Browser and recorder stores remain separate. The browser accepts no submitted program.
 
@@ -115,7 +115,7 @@ For example, with live reads enabled, `await fleet_inventory(site_id="101", limi
 
 The reader count measures logical reads. Authentication, retries and transport traffic can add network requests. The host deadline cancels the waiting operation. A synchronous background read already in progress may finish. Narrow large queries by time, site or page. A failed operation aborts the program. After a worker startup failure, rerun the installed-package check and verify the native executable is installed and allowed by endpoint controls.
 
-Each investigation starts a fresh [Monty](https://pydantic.dev/docs/monty/concepts/security/) worker with language-level isolation. Demarc supplies a validated JSON bridge with no filesystem mounts, OS callbacks, credential objects or general network access. The host runs with its own permissions. Use dedicated OS accounts, protected executable paths and OS-level resource isolation for untrusted workloads. The interpreter budget covers interpreter allocations, not total process memory.
+Each investigation starts a fresh [Monty](https://pydantic.dev/docs/monty/concepts/security/) worker with language-level isolation. WANCairn supplies a validated JSON bridge with no filesystem mounts, OS callbacks, credential objects or general network access. The host runs with its own permissions. Use dedicated OS accounts, protected executable paths and OS-level resource isolation for untrusted workloads. The interpreter budget covers interpreter allocations, not total process memory.
 
 Enable `AUDIT_LOG_PATH` or `AUDIT_STDERR=true` for audit output. The investigation log records the program digest, operator, fabric, operation names, reader count, duration and outcome. Keep logs private. A client may store prompts, programs and returned network data or send them to a model provider. Review that boundary separately.
 

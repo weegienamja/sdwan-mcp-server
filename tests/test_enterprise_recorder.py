@@ -65,7 +65,7 @@ def test_trusted_profile_fails_closed(monkeypatch, tmp_path):
     path = tmp_path / "invalid"
     path.write_text('{"password":"never-display"}')
     monkeypatch.setenv("DEMARC_FABRICS_FILE", str(path))
-    with pytest.raises(ConfigurationError, match="Invalid Demarc") as exc:
+    with pytest.raises(ConfigurationError, match="Invalid WANCairn") as exc:
         Fleet.from_environment()
     assert "never-display" not in str(exc.value)
     with pytest.raises(ValueError, match="Duplicate fabric"):

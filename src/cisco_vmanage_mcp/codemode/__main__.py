@@ -35,7 +35,7 @@ async def check() -> None:
             if data["partial"] or data["manager_reads"] or data["program_result"] != site.owner:
                 raise RuntimeError("Code Mode check failed.")
             print(
-                f"Demarc {__version__} Code Mode OK. Synthetic owner: {site.owner}. Manager reads: 0."
+                f"WANCairn {__version__} Code Mode OK. Synthetic owner: {site.owner}. Manager reads: 0."
             )
         finally:
             await fleet.close()

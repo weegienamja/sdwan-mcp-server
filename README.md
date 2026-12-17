@@ -1,21 +1,42 @@
 <a name="cisco-vmanage-mcp-server"></a>
 
-# ![Demarc — SD-WAN diagnostics by Jamie Blair](docs/assets/sdwan-masthead.svg)
+# ![WANCairn — SD-WAN diagnostics by Jamie Blair](docs/assets/sdwan-masthead.svg)
 
 [![Cisco access · read-only](https://img.shields.io/badge/Cisco_access-read--only-005073?labelColor=0D274D)](#safety)
 [![Python 3.11+](https://img.shields.io/badge/Python-3.11%2B-0875A1?labelColor=0D274D)](#quick-start)
 [![License · Apache 2.0](https://img.shields.io/badge/License-Apache_2.0-005073?labelColor=0D274D)](LICENSE)
 [![CI status on main](https://github.com/weegienamja/sdwan-mcp-server/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/weegienamja/sdwan-mcp-server/actions/workflows/ci.yml)
 
-**Demarc is a read-only Model Context Protocol (MCP) server for Cisco Catalyst SD-WAN Manager (vManage).** Network operations teams can ask an MCP client which branches lost connectivity, whether a voice path met its SLA, and what changed during a maintenance window. Demarc checks Manager data and retained snapshots, identifies missing evidence and prepares a handover for the next team.
+**WANCairn is a read-only Model Context Protocol (MCP) server for Cisco Catalyst SD-WAN Manager (vManage).** Network operations teams can ask an MCP client which branches lost connectivity, whether a voice path met its SLA, and what changed during a maintenance window. WANCairn checks Manager data and retained snapshots, identifies missing evidence and prepares a handover for the next team.
 
-[Code Mode guide](docs/CODE_MODE.md) · [Enterprise setup](docs/ENTERPRISE_MCP.md) · [35 Classic tools](docs/REFERENCE.md#available-tools) · [Scale tests](#collection-at-scale) · [Security](#safety) · [Windows sidebar](#set-up-demarc-in-edge-or-chrome)
+[Global dashboard](docs/GLOBAL.md) · [Code Mode guide](docs/CODE_MODE.md) · [Enterprise setup](docs/ENTERPRISE_MCP.md) · [35 Classic tools](docs/REFERENCE.md#available-tools) · [Scale tests](#collection-at-scale) · [Security](#safety) · [Windows sidebar](#set-up-wancairn-in-edge-or-chrome)
 
-## New in v3.0 · Code Mode
+## New in v3.1 · Global infrastructure
+
+**Which branches are down, and which vManage instance owns them?** Open one map across your Managers, select a region and follow a branch down to its WAN edges. WANCairn keeps each Manager's inventory and permissions separate, even if two sites share an ID and system IPs.
+
+![WANCairn global dashboard showing 36 fictional sites across six regions with two down and four degraded](docs/assets/wancairn-overview.png)
+
+| View | What you can do |
+|---|---|
+| **Overview** | Pan and zoom the map, expand clusters and open sites needing attention. Review unmapped sites in the directory. |
+| [Regional dashboard](docs/assets/wancairn-region.png) | Compare site health and edge totals, then filter by country, Manager or status. |
+| [Site dashboard](docs/assets/wancairn-site.png) | Check the owner, criticality, services and circuits alongside BFD, control connections, latency, jitter and packet loss. |
+| **vManage** | Review inventory freshness and coverage for up to 40 instances per profile. Failed reads stay visible as gaps in coverage. |
+
+**Try it offline.** Extract the [Windows x64 kit](https://github.com/weegienamja/sdwan-mcp-server/releases/download/v3.1.0/SD-WAN-Workstation-Windows-x64.zip) and run **Preview Global.cmd**. With the [Python package installed](#quick-start), run `vmanage-web --demo` instead. Open [127.0.0.1:8765](http://127.0.0.1:8765) and try **Europe → United Kingdom → Glasgow**. The screenshots and demo use 36 fictional sites, 72 WAN edges and three simulated Managers. No credentials or model are needed.
+
+**Connect your network.** For one Manager, open **Global** in Operations Canvas. For a scoped deployment, configure a private copy of the [two-Manager profile](deploy/demarc-fabrics.example.json), supply its named credentials and set `DEMARC_FABRICS_FILE` before launching `vmanage-web` or **Start Global.cmd**. The profile makes the global dashboard the home screen and disables unscoped Canvas APIs. [Follow the deployment guide](docs/GLOBAL.md).
+
+The bundled map uses local geography and configured or reported coordinates. It sends no site data to map providers. Status comes from edge inventory. Opening a site rechecks membership before fetching live session and path evidence. Validation used simulated Managers. Check your deployed Manager versions in staging.
+
+**Upgrading from Demarc?** WANCairn is the new product name. Existing MCP package and tool names, `DEMARC_*` settings, recorder data and the repository URL stay compatible. The branded Windows shortcuts are now **Set up WANCairn.cmd** and **Start WANCairn.cmd**.
+
+## Code Mode
 
 > Which branches have just lost transport redundancy, and what does the latest site report say?
 
-With **Code Mode**, an MCP client can compare two captures, filter the affected sites and look up each report in one investigation. Demarc runs the program locally in a fresh Monty worker. The client receives the selected findings alongside a separate record of the evidence used, including incomplete reads and pagination.
+With **Code Mode**, an MCP client can compare two captures, filter the affected sites and look up each report in one investigation. WANCairn runs the program locally in a fresh Monty worker. The client receives the selected findings alongside a separate record of the evidence used, including incomplete reads and pagination.
 
 | MCP tool | What the client can do |
 |---|---|
@@ -53,9 +74,9 @@ Two routers in a 52-device fabric become unreachable. **Both serve site 101.** T
 
 ![Operations Canvas showing site 101 in red, sites 102 and 105 in amber, and all four controllers healthy](docs/assets/demarc-topology.png)
 
-*Captured in Demarc’s browser-based Operations Canvas with fictional Manager data. The console and the MCP server are separate ways to investigate the network. An MCP client displays tool results in its own interface.*
+*Captured in WANCairn’s browser-based Operations Canvas with fictional Manager data. The console and the MCP server are separate ways to investigate the network. An MCP client displays tool results in its own interface.*
 
-| What the operator needs to decide | What Demarc shows in this incident |
+| What the operator needs to decide | What WANCairn shows in this incident |
 |---|---|
 | [Which alarm comes first?](docs/assets/demarc-actions.png) | Two control alarms and two events at site 101 form one P1 investigation. Site 102 has a separate P2 tunnel issue. |
 | [What changed since the last healthy capture?](docs/assets/demarc-assurance.png) | Four device records changed. The count of critical alarms rose by two. Eight additional BFD sessions and four additional control connections went down. |
@@ -116,7 +137,7 @@ In a separate [offline test](tests/test_enterprise_operations.py), an MCP client
 | MPLS | Up | **3%** | 1% | Preferred path exceeds the loss limit |
 | Business internet | Up | 0% | 1% | Excluded by the configured voice intent |
 
-Demarc found a forwarding entry for the destination. **The path used by the call remains unknown** because the request omitted flow evidence. The engineer now has two specific checks to make before escalating to a carrier. Verify which transport carried the call and confirm the exclusion against the effective policy.
+WANCairn found a forwarding entry for the destination. **The path used by the call remains unknown** because the request omitted flow evidence. The engineer now has two specific checks to make before escalating to a carrier. Verify which transport carried the call and confirm the exclusion against the effective policy.
 
 ### From diagnosis to handover
 
@@ -140,7 +161,7 @@ The [benchmark](scripts/benchmark_enterprise.py) used synthetic responses and ch
 
 ## Quick start
 
-From a checkout of this version, install Demarc with Python 3.11–3.14 on a platform with Pydantic Monty wheels. On Windows PowerShell, use a private virtual environment.
+From a checkout of this version, install WANCairn with Python 3.11–3.14 on a platform with Pydantic Monty wheels. On Windows PowerShell, use a private virtual environment.
 
 ```powershell
 python -m venv .venv
@@ -164,12 +185,12 @@ The last command runs a local 100-edge simulation. It needs no Manager credentia
 ```json
 {
   "mcpServers": {
-    "demarc": {
-      "command": "C:\\Demarc\\.venv\\Scripts\\python.exe",
+    "wancairn": {
+      "command": "C:\\WANCairn\\.venv\\Scripts\\python.exe",
       "args": ["-m", "cisco_vmanage_mcp"],
       "env": {
-        "DEMARC_FABRICS_FILE": "C:\\ProgramData\\Demarc\\config\\regional-noc.json",
-        "DEMARC_STATE_DIR": "C:\\ProgramData\\Demarc\\evidence"
+        "DEMARC_FABRICS_FILE": "C:\\ProgramData\\WANCairn\\config\\regional-noc.json",
+        "DEMARC_STATE_DIR": "C:\\ProgramData\\WANCairn\\evidence"
       }
     }
   }
@@ -189,13 +210,13 @@ Start with `vmanage_list_fabrics` to inspect authorised aliases without connecti
 
 [Security model](docs/THREAT_MODEL.md) · [Enterprise web deployment](docs/ENTERPRISE_DEPLOYMENT.md) · [Telemetry](docs/REFERENCE.md#telemetry) · [AI provider data handling](docs/REFERENCE.md#ai-providers-and-data-egress)
 
-## Other ways to use Demarc
+## Other ways to use WANCairn
 
-**Operations Canvas** — Run `vmanage-web` and open [the loopback workspace](http://127.0.0.1:8765). Investigate live alarms, pin evidence, compare browser snapshots and record change plans. Browser snapshots and the MCP recorder use separate stores. [Guided setup](docs/SETUP_GUIDE.md)
+**Operations Canvas** — Run `vmanage-web` without a fabric profile and open [the loopback workspace](http://127.0.0.1:8765). Investigate live alarms, pin evidence, compare browser snapshots and record change plans. Browser snapshots and the MCP recorder use separate stores. [Guided setup](docs/SETUP_GUIDE.md)
 
 <a name="set-up-the-windows-app-and-edge"></a>
 
-### Set up Demarc in Edge or Chrome
+### Set up WANCairn in Edge or Chrome
 
 The Windows workstation can read a signed-in Manager tab and explain its snapshot locally with Qwen and a compatible GGUF model. This is a separate distribution from the MCP server. Check the published version before rollout.
 

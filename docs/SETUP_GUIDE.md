@@ -2,6 +2,8 @@
 
 This guide takes a new operator from installation to a qualified Cisco Catalyst SD-WAN connection. It is intentionally written for a junior engineer while preserving the full technical evidence produced by the application.
 
+For multiple Managers or site-restricted access, follow the [global dashboard guide](GLOBAL.md). A profile replaces the single-Manager setup screen. To see the dashboard with fictional data, run `vmanage-web --demo`.
+
 ## What Setup Does
 
 The Setup workspace separates onboarding into four visible stages:
